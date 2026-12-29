@@ -200,12 +200,6 @@ This yields full‑rank, informative training without fabricating labels.
 - `benchmark_solver.py` → `results/teacher_recovery.csv`
 - `plot_teacher_recovery.py` → `results/teacher_recovery_plot.png`
 
-Summarize to a README‑ready table:
-
-```bash
-python scripts/summarize_results.py --dir results > RESULTS_TABLE.md
-```
-
 ---
 
 ## Roadmap (logic‑first)

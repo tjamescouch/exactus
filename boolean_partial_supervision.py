@@ -13,6 +13,8 @@ except Exception:
         sys.path.insert(0, build_dir)
     import mc_network  # type: ignore
 
+from bench_logic import augment_orbit, pm1_to_01
+
 # ---------- combinatorics ----------
 def gen_pascal(rows: int, cols: int) -> np.ndarray:
     P = np.zeros((rows, cols), dtype=np.uint32)
@@ -68,6 +70,10 @@ def TT_XOR_01(a,b): return a ^ b
 def TT_XNOR_01(a,b):return 1 - (a ^ b)
 def TT_MAJ3_01(a,b,c): return 1 if (a+b+c)>=2 else 0
 
+def on_pm1(tt_01: Callable[..., int]) -> Callable[[Tuple[int, ...]], int]:
+    """Lift a 0/1 truth function to one taking a ±1 input tuple and returning ±1."""
+    return lambda x: y01_to_pm1(tt_01(*(pm1_to_01(v) for v in x)))
+
 def TT_MUX_PM1(s: int, a: int, b: int) -> int:
     val = 0.5*(a+b) + 0.5*(b-a)*s
     return 1 if val >= 0 else -1
@@ -88,11 +94,11 @@ class BoolTask:
     custom_sampler: Optional[Callable[[np.ndarray, int, int], List[int]]] = None
 
 TASKS: List[BoolTask] = [
-    BoolTask("AND2", 2, lambda x: y01_to_pm1(TT_AND_01(x[0],x[1])), perms=P2, allow_global_flip=False, deg_schedule=[0,1,2]),
-    BoolTask("OR2",  2, lambda x: y01_to_pm1(TT_OR_01(x[0],x[1])),  perms=P2, allow_global_flip=False, deg_schedule=[0,1,2]),
-    BoolTask("XOR2", 2, lambda x: y01_to_pm1(TT_XOR_01(x[0],x[1])), perms=P2, allow_global_flip=True,  deg_schedule=[0,2]),
-    BoolTask("XNOR2",2, lambda x: y01_to_pm1(TT_XNOR_01(x[0],x[1])),perms=P2, allow_global_flip=True,  deg_schedule=[0,2]),
-    BoolTask("MAJ3", 3, lambda x: y01_to_pm1(TT_MAJ3_01(x[0],x[1],x[2])), perms=P3,
+    BoolTask("AND2", 2, on_pm1(TT_AND_01), perms=P2, allow_global_flip=False, deg_schedule=[0,1,2]),
+    BoolTask("OR2",  2, on_pm1(TT_OR_01),  perms=P2, allow_global_flip=False, deg_schedule=[0,1,2]),
+    BoolTask("XOR2", 2, on_pm1(TT_XOR_01), perms=P2, allow_global_flip=True,  deg_schedule=[0,2]),
+    BoolTask("XNOR2",2, on_pm1(TT_XNOR_01),perms=P2, allow_global_flip=True,  deg_schedule=[0,2]),
+    BoolTask("MAJ3", 3, on_pm1(TT_MAJ3_01), perms=P3,
              allow_global_flip=False, deg_schedule=[0,1]),
     BoolTask("MUX3", 3, lambda x: TT_MUX_PM1(x[0],x[1],x[2]), perms=[(0,1,2)],
              allow_global_flip=False, deg_schedule=[0,1]),
