@@ -1,44 +1,39 @@
 # walsh-polynomial-solver
 
-embeds boolean truth tables into $\pm 1$ walsh-fourier and pascal-indexed monomials and fits regularized low-degree polynomials across native and browser backends.
+embeds boolean truth tables into `+-1` walsh-fourier and pascal-indexed monomials and fits regularized low-degree polynomials across native and browser backends.
 
 ## state
 
-- labeled dataset: input matrix $X$ in $\{-1, +1\}^{N \times D}$ (or complement-expanded $\{0, 1\}^{N \times 2n}$) and target vector $y$ in $\{-1, +1\}^N$ or $\{0, 1\}^N$
-- pascal lookup table: `uint32` binomial table $P[r, c] = \binom{r}{c}$ with `rows >= D + degree` and `cols = degree + 1`, guarded against 32-bit overflow
-- degree-stacked model: ordered degree schedule $K = [d_0, d_1, \dots]$ with per-degree weight vectors $w_d \in \mathbb{R}^{M_d}$ of length $M_d = \binom{D + d - 1}{d}$ and graded-lexicographic monomial index maps
-- solver hyperparameters: learning rate, batch size, epoch schedule, L2 regularization $\lambda$, gradient norm clip $g_{\max}$, and soft-thresholding shrinkage $\tau$
-- kernel ridge state: dual coefficients $\alpha \in \mathbb{R}^N$, polynomial degree, and ridge penalty $\lambda$ for $(K + \lambda I)\alpha = y$ where $K_{ij} = (1 + x_i^\top x_j)^d$
-- `.sel` program source: single-source loss and gradient specification in `sel/exactus.sel` lowered to webgpu wgsl, javascript fallback, and native metal or cpu kernels
+- labeled truth-table inputs in `{-1, +1}^{N x D}` (or complement-expanded `{0, 1}^{N x 2n}`) and targets in `{-1, +1}^N` or `{0, 1}^N`
+- overflow-checked `uint32` Pascal binomial table `P[r, c] = C(r, c)` (`rows >= D + degree`, `cols = degree + 1`)
+- degree-stacked model schedule `K = [d_0, d_1, ...]` with per-degree weight vectors of length `C(D + d - 1, d)` and graded-lexicographic monomial index maps
+- solver hyperparameters: learning rate, batch size, epoch count, L2 penalty, L2 gradient clip threshold, and soft-L1 shrinkage threshold
+- single-source forward, regularized loss, and gradient specification (`sel/exactus.sel`) lowered to WebGPU WGSL (`viewer/exactus.wgsl.mjs`), JavaScript (`viewer/exactus.sel.mjs`), and Metal/C++
 
 ## capabilities
 
-- map binary truth-table bits $\{0, 1\}$ to bipolar $\{\pm 1\}$ features or complement-expanded $\{x_j, 1 - x_j\}$ literals
-- decode the $k$-th multiset monomial of degree $d$ in $D$ variables without materializing explicit design matrices during streaming sgd
-- fit degree-stacked residual polynomials stage by stage with mini-batch sgd, L2 weight decay, L2 gradient clipping, and soft-L1 proximal thresholding
-- expand partial truth tables with label-preserving equivariant orbits including symmetric input permutations, global parity flips, and mux selector-payload swaps $(s, a, b) \mapsto (-s, b, a)$
-- select rank-aware informative row subsets and compute the smallest singular value $\sigma_{\min}(\Phi)$ of the labeled design matrix as an identifiability diagnostic
-- evaluate polynomial kernel matrix-vector products $v = K u$ on apple silicon metal and solve kernel ridge regression via conjugate gradient [partial: `kernel_poly.mm` exposes `poly_kernel_mv` on metal while `bindings.cpp` currently binds `fit` and `predict` without exposing `kernel_poly_matvec` in `CMakeLists.txt`]
-- lower `sel/exactus.sel` via `sel2metal` into webgpu wgsl compute shaders, pure javascript reference kernels, and native metal or cpu solvers from one algebraic definition
+- map binary truth-table bits `{0, 1}` to bipolar `{-1, +1}` features or complement-expanded `{x_j, 1 - x_j}` literals
+- decode the `k`-th multiset monomial of degree `d` in `D` variables on the fly without materializing full high-degree design matrices during streaming updates
+- fit degree-stacked residual polynomials stage by stage with mini-batch gradient steps, L2 weight decay, L2 gradient norm clipping, and soft-L1 proximal thresholding
+- expand partial truth tables in offline benchmarks with label-preserving equivariant orbits including symmetric input permutations, global parity flips, and multiplexer selector-payload swaps `(s, a, b) -> (-s, b, a)`
+- compute the matrix rank and smallest singular value `sigma_min` of the labeled Walsh design matrix (matching `numpy.linalg.svd` to `< 1e-6`) as a rank-identifiability diagnostic
+- lower `sel/exactus.sel` via `sel2metal` into WebGPU WGSL compute shaders, pure JavaScript fallback kernels, and Metal/C++ kernels agreeing within `1e-5` across weights and predictions
+- evaluate implicit polynomial kernel matrix-vector products on Apple Silicon Metal and fit conjugate-gradient kernel ridge regression [partial: Metal kernel_poly.mm implements poly_kernel_mv while Python CMake bindings expose fit and predict without binding kernel_poly_matvec]
 
 ## interfaces
 
 exposes:
-- `mc_network.fit(X_flat, y, coefficients_in, learning_rate, epochs, batch_size, degree, pascal_table_np)` - fits single-degree polynomial weights
-- `mc_network.predict(X_flat, w, D, degree, pascal_table_np)` - evaluates single-degree polynomial predictions
-- `mc_network.set_train_hyperparams(lambda_, gmax)` - sets L2 penalty and gradient clipping threshold
-- `gen_pascal.build_pascal_for(D, degree, extra_rows, strict_u32)` - constructs overflow-checked `uint32` pascal tables
-- `kernel_ridge.fit_kernel_ridge(X, y, degree, lam, tol, maxit)` - fits conjugate-gradient polynomial kernel ridge models
-- `sel/exactus.sel` compiled entrypoints `exactusFitStep` and `exactusPredict` for webgpu wgsl and javascript
+- native Python/Metal polynomial fitting, prediction, hyperparameter configuration, overflow-checked Pascal table builder, and conjugate-gradient kernel ridge solver
+- browser WebGPU and JavaScript solver entrypoints (`viewer/solver.mjs`, `viewer/gpu.mjs`) lowered from `sel/exactus.sel`
 
 depends on:
-- apple metal framework and `pybind11` for native macOS builds
-- `sel2metal` compiler toolchain for `.sel` lowering to wgsl, javascript, and metal
+- Apple Metal framework and `pybind11` for native macOS benchmark builds
+- `sel2metal` toolchain (`src/live.py`) when regenerating committed WGSL, JavaScript, and Metal kernels
 
 ## invariants
 
-- for inputs in $\{-1, +1\}^n$, multilinear walsh monomials $\prod_{j \in S} x_j$ form an orthonormal basis over the uniform $2^n$ boolean hypercube
-- `build_pascal` raises an overflow error rather than wrapping silently whenever $\binom{r}{c} > 2^{32} - 1$
-- equivariant row augmentation never fabricates labels that contradict the target boolean symmetry class
-- gradient L2 norm per mini-batch update never exceeds $g_{\max}$ when $g_{\max} > 0$
-- forward predictions and per-step parameter gradients produced by webgpu wgsl and javascript kernels lowered from `sel/exactus.sel` match within `float32` tolerance across identical batches
+- for inputs in `{-1, +1}^n`, multilinear Walsh monomials form an orthonormal basis over the uniform `2^n` Boolean hypercube
+- Pascal table construction raises an explicit overflow error rather than wrapping silently whenever `C(r, c) > 2^32 - 1`
+- equivariant row augmentation never fabricates labels that contradict the target Boolean symmetry class
+- mini-batch gradient L2 norm never exceeds the configured clipping threshold when clipping is enabled
+- forward predictions and per-step parameter gradients match within `1e-5` across WebGPU WGSL, JavaScript, and generated C++/Metal kernels on identical seeded batches

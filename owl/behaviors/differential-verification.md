@@ -1,16 +1,17 @@
 # differential-verification
 
-verifies numerical agreement of `.sel`-lowered polynomial solvers and bit-exact boolean parity of extracted logic and emitted verilog rtl across all backends.
+verifies numerical parity of `.sel`-lowered polynomial solvers and bit-exact boolean and rtl simulation agreement across all backends.
 
 ## flow
 
-1. **compile single-source `.sel` kernels**: `sel2metal` compiles `sel/exactus.sel` into webgpu wgsl compute shaders, javascript reference modules, and native metal/c++ kernels from the same algebraic forward and gradient expressions.
-2. **cross-check polynomial weights & logits**: given identical seeded initial weights, $\pm 1$ truth-table batches, and hyperparameters ($\lambda$, $g_{\max}$, $\tau$, learning rate, epochs), the test harness runs the python/metal reference solver in [walsh-polynomial-solver](../components/walsh-polynomial-solver.md) alongside the `.sel`-lowered javascript and webgpu solvers and asserts `float32` numerical parity (`max_abs_err < 1e-5` per step, identical thresholded $\operatorname{sign}(\hat{y})$ across all $2^n$ rows) [partial: the reference solver always starts from zero weights and has no $\tau$, so it is compared from zero without shrinkage; seeded weights and $\tau$ are compared between javascript, webgpu and the generated metal kernels].
-3. **verify extracted `DNF` and `ANF` equivalence**: [logic-extractor-and-verilog](../components/logic-extractor-and-verilog.md) evaluates both the quine-mccluskey `DNF` cover and the $GF(2)$ möbius `ANF` polynomial over all $2^n$ inputs and asserts bit-exact equality with the thresholded truth table across canonical benchmarks (`AND2`, `OR2`, `XOR2`, `XNOR2`, `NAND2`, `NOR2`, `MAJ3`, `MUX3`, `PAR3`, `HA`, `FA`, `RA2`, and 10-digit seven-segment `a..g`).
-4. **simulate emitted verilog rtl**: `iverilog` compiles the emitted ieee 1364-2005 `.v` module together with its generated self-checking `_tb.v` testbench, runs `vvp` across all $2^n$ input vectors, verifies zero assertion failures, and produces a valid `.vcd` waveform loadable by `owaveform` and compatible with `sel2rtl`.
+1. `src/live.py` lowers `sel/exactus.sel` via `sel2metal` into committed WebGPU WGSL (`viewer/exactus.wgsl.mjs`), JavaScript (`viewer/exactus.sel.mjs`), and Metal/C++ kernels from one algebraic forward and gradient definition, and checks analytical gradients against central finite differences.
+2. given identical truth-table batches, learning rates, and regularization hyperparameters, `tests/test_workbench.py` cross-checks the native `mc_network_metal.mm` solver alongside the generated C++, Metal, JavaScript, and headless Chrome WebGPU solvers, asserting `< 1e-5` agreement on every weight and prediction [partial: legacy mc_network_metal.mm initializes weights at zero without soft-L1 tau shrinkage, so zero-init tau=0 runs compare all five solvers while seeded non-zero tau>0 runs compare JavaScript, WebGPU, and generated C++/Metal kernels].
+3. across all `14` presets in `auto`, `dnf`, and `anf` modes plus `120` randomized `1..6`-input, `1..8`-output partial tables (up to `90%` `'?'`), verification confirms zero errors on specified cells and confirms `150` `1..4`-input `DNF` covers match `qm_minimize.py` minimal term counts.
+4. `iverilog -g2005 -Wall` compiles every recovered `.v` module with its generated `_tb.v` testbench with zero warnings, `vvp` verifies zero simulation assertion failures (confirming that flipping any specified cell trips the testbench while `'?'` cells do not), and `yosys` verifies zero inferred latches.
+5. headless Chrome exercises `viewer/index.html` with WebGPU enabled, with WebGPU disabled, and with simulated mid-fit WebGPU failure to verify seamless fallback and UI integrity.
 
 ## failure modes
 
-- **float32 drift near zero threshold**: if slight `float32` reduction-order differences between wgsl and cpu shift a near-zero weight across $\tau$, soft-thresholding and margin checks fail the parity test unless the training schedule achieves a clean classification margin away from zero.
-- **syntactic or non-synthesizable verilog emission**: if port widths, identifier escaping, or combinational `assign` expressions violate ieee 1364-2005, `iverilog -g2005 -Wall` exits nonzero and fails verification.
-- **spurious don't-care mismatch**: if testbench assertions check `'?'` (don't-care) rows against arbitrary `0` placeholders instead of masking them, simulation reports false negatives; the generated `_tb.v` only asserts bit-exactness on specified `'0'` and `'1'` rows.
+- floating-point drift `>= 1e-5` between WebGPU WGSL, JavaScript, and C++/Metal solvers: differential solver assertions fail immediately and isolate the diverging backend.
+- non-synthesizable or warning-emitting Verilog output: `iverilog -g2005 -Wall` or `yosys` latch checks exit non-zero and fail the test suite.
+- missing optional host tool (`iverilog`, `yosys`, Chrome, C++ compiler, or `sel2metal`): `pytest` skips only that named tool check explicitly and never passes silently.
