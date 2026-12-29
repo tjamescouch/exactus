@@ -9,7 +9,7 @@ embeds boolean truth tables into $\pm 1$ walsh-fourier and pascal-indexed monomi
 - degree-stacked model: ordered degree schedule $K = [d_0, d_1, \dots]$ with per-degree weight vectors $w_d \in \mathbb{R}^{M_d}$ of length $M_d = \binom{D + d - 1}{d}$ and graded-lexicographic monomial index maps
 - solver hyperparameters: learning rate, batch size, epoch schedule, L2 regularization $\lambda$, gradient norm clip $g_{\max}$, and soft-thresholding shrinkage $\tau$
 - kernel ridge state: dual coefficients $\alpha \in \mathbb{R}^N$, polynomial degree, and ridge penalty $\lambda$ for $(K + \lambda I)\alpha = y$ where $K_{ij} = (1 + x_i^\top x_j)^d$
-- `.sel` program source: single-source loss and gradient specification in `sel/exactus.sel` lowered to webgpu wgsl, javascript fallback, and native metal or cpu kernels [not-implemented: webgpu browser workbench]
+- `.sel` program source: single-source loss and gradient specification in `sel/exactus.sel` lowered to webgpu wgsl, javascript fallback, and native metal or cpu kernels
 
 ## capabilities
 
@@ -19,7 +19,7 @@ embeds boolean truth tables into $\pm 1$ walsh-fourier and pascal-indexed monomi
 - expand partial truth tables with label-preserving equivariant orbits including symmetric input permutations, global parity flips, and mux selector-payload swaps $(s, a, b) \mapsto (-s, b, a)$
 - select rank-aware informative row subsets and compute the smallest singular value $\sigma_{\min}(\Phi)$ of the labeled design matrix as an identifiability diagnostic
 - evaluate polynomial kernel matrix-vector products $v = K u$ on apple silicon metal and solve kernel ridge regression via conjugate gradient [partial: `kernel_poly.mm` exposes `poly_kernel_mv` on metal while `bindings.cpp` currently binds `fit` and `predict` without exposing `kernel_poly_matvec` in `CMakeLists.txt`]
-- lower `sel/exactus.sel` via `sel2metal` into webgpu wgsl compute shaders, pure javascript reference kernels, and native metal or cpu solvers from one algebraic definition [not-implemented: webgpu browser workbench]
+- lower `sel/exactus.sel` via `sel2metal` into webgpu wgsl compute shaders, pure javascript reference kernels, and native metal or cpu solvers from one algebraic definition
 
 ## interfaces
 
@@ -29,11 +29,11 @@ exposes:
 - `mc_network.set_train_hyperparams(lambda_, gmax)` - sets L2 penalty and gradient clipping threshold
 - `gen_pascal.build_pascal_for(D, degree, extra_rows, strict_u32)` - constructs overflow-checked `uint32` pascal tables
 - `kernel_ridge.fit_kernel_ridge(X, y, degree, lam, tol, maxit)` - fits conjugate-gradient polynomial kernel ridge models
-- `sel/exactus.sel` compiled entrypoints `exactusFitStep` and `exactusPredict` for webgpu wgsl and javascript [not-implemented: webgpu browser workbench]
+- `sel/exactus.sel` compiled entrypoints `exactusFitStep` and `exactusPredict` for webgpu wgsl and javascript
 
 depends on:
 - apple metal framework and `pybind11` for native macOS builds
-- `sel2metal` compiler toolchain for `.sel` lowering to wgsl, javascript, and metal [not-implemented: webgpu browser workbench]
+- `sel2metal` compiler toolchain for `.sel` lowering to wgsl, javascript, and metal
 
 ## invariants
 
@@ -41,4 +41,4 @@ depends on:
 - `build_pascal` raises an overflow error rather than wrapping silently whenever $\binom{r}{c} > 2^{32} - 1$
 - equivariant row augmentation never fabricates labels that contradict the target boolean symmetry class
 - gradient L2 norm per mini-batch update never exceeds $g_{\max}$ when $g_{\max} > 0$
-- forward predictions and per-step parameter gradients produced by webgpu wgsl and javascript kernels lowered from `sel/exactus.sel` match within `float32` tolerance across identical batches [not-implemented: webgpu browser workbench]
+- forward predictions and per-step parameter gradients produced by webgpu wgsl and javascript kernels lowered from `sel/exactus.sel` match within `float32` tolerance across identical batches

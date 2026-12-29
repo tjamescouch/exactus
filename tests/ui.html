@@ -1,0 +1,48 @@
+<!doctype html>
+<meta charset="utf-8"><title>exactus: the workbench, driven</title>
+<iframe id="page" style="width:1280px;height:800px;border:0"></iframe>
+<script type="module">
+// Opened by chrome.py. Drives viewer/index.html as a reader would, and posts what it saw.
+const out = {adapter: null, results: {}}, r = out.results, errors = r.errors = [], page = document.getElementById('page');
+const jobs = await (await fetch('/jobs')).json(), sleep = ms => new Promise(f => setTimeout(f, ms));
+const load = async hash => {
+  page.src = 'about:blank'; await sleep(60);
+  const ready = new Promise(f => { page.onload = f; }); page.src = '/viewer/index.html' + hash; await sleep(0);
+  if (jobs.noGpu) for (const t = Date.now(); Date.now() - t < 3000;) { try { if (page.contentWindow.location.pathname.endsWith('index.html')) { Object.defineProperty(page.contentWindow.navigator, 'gpu', {value: undefined}); break; } } catch {} await new Promise(f => setTimeout(f)); }
+  await ready;
+  const w = page.contentWindow; w.console.error = (...a) => errors.push(a.join(' ')); w.addEventListener('error', e => errors.push(e.message)); w.addEventListener('unhandledrejection', e => errors.push(String(e.reason)));
+};
+const $ = s => page.contentDocument.querySelector(s), all = s => [...page.contentDocument.querySelectorAll(s)], cell = (row, bit) => $(`[data-row="${row}"][data-bit="${bit}"]`);
+const until = async (what, test, ms = 60000) => { for (const t = Date.now(); Date.now() - t < ms; await sleep(25)) if (test()) return; throw new Error(`timed out waiting for ${what}; verdict: ${$('#verdict').textContent}`); };
+const idle = () => until('the fit', () => !['STARTING', 'FITTING'].includes($('#verdict').textContent) && !$('.stale'));
+const set = async (id, value, type = 'change') => { const e = $('#' + id); e.value = value; e.dispatchEvent(new Event(type, {bubbles: true})); await idle(); };
+const key = (e, k) => { e.focus(); e.dispatchEvent(new page.contentWindow.KeyboardEvent('keydown', {key: k, bubbles: true, cancelable: true})); };
+const ink = () => { const c = $('#scope'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) n += d[i] > 200; return n; };
+const seen = () => ({verdict: $('#verdict').textContent, state: $('#verdict').dataset.state, why: $('#why').textContent, equations: $('#equations').textContent, v: $('#verilog').textContent, tb: $('#testbench').textContent, bad: all('.cell.bad').length, marks: all('td.mark').map(e => e.textContent), sigma: $('#sigma').textContent, cells: all('.cell').map(e => e.dataset.value).join('')});
+try {
+  await load(''); await idle();
+  r.backend = $('#backend').selectedOptions[0].textContent; r.start = seen(); r.ink = ink(); r.scope = $('#scope').getAttribute('aria-label');
+  r.grid = {role: $('#grid').getAttribute('role'), cells: all('.cell').length, roles: new Set(all('.cell').map(e => e.getAttribute('role'))).size, label: cell(12, 0).getAttribute('aria-label'), stops: all('.cell[tabindex="0"]').length};
+  await set('preset', 'and2'); r.and2 = seen();
+  key(cell(0, 0), 'ArrowDown'); key(page.contentDocument.activeElement, 'End'); r.focus = page.contentDocument.activeElement.dataset.row;
+  key(cell(1, 0), ' '); r.dimmed = [$('#verdict').textContent, all('.stale').length, $('#saveV').disabled, $('#owaveform').hasAttribute('href')]; await idle(); r.or = seen();
+  key(cell(1, 0), '?'); await idle(); r.open = seen(); key(cell(1, 0), '1'); key(cell(2, 0), '1'); await idle(); r.keys = seen();
+  cell(3, 0).click(); cell(3, 0).click(); await idle(); r.clicks = seen();    // 1, ?, 0: the first click's fit is overtaken
+  await set('preset', 'xor2'); await set('degree', '1'); r.wrong = seen(); await set('degree', ''); r.right = seen();
+  r.tabs = {}; for (const t of ['schematic', 'verilog', 'testbench', 'logic']) { $('#tab-' + t).click(); r.tabs[t] = [$('#tab-' + t).getAttribute('aria-selected'), $('#view-' + t).hidden, all('[role=tabpanel]:not([hidden])').length]; }
+  await set('form', 'dnf'); $('#tab-schematic').click(); cell(1, 0).focus(); const gates = all('.gate'); r.schematic = {kinds: gates.map(g => g.dataset.gate).sort().join(' '), on: $('[data-port=y]').textContent}; gates.at(-1).focus(); r.gate = $('#gatebar').textContent;
+  await set('preset', 'fa'); await set('p', '50', 'input'); await set('eps', '10', 'input'); r.masked = seen(); r.truth = $('#truth').textContent; r.link = page.contentWindow.location.hash;
+  await load(r.link); await idle(); r.linked = seen();
+  const paste = async text => { $('#paste').click(); $('#pasteText').value = text; $('#pasteGo').click(); await sleep(20); await idle(); };
+  const rows = '| s | a | b | y |\n|---|---|---|---|\n| 0 | 0 | 0 | 0 |\n| 0 | 1 | 0 | 1 |\n| 1 | 0 | 1 | 1 |';
+  await paste(rows); r.guessed = seen(); await set('n', '3'); await set('m', '1'); await paste(rows); r.pasted = seen();
+  await paste('what?'); r.refused = [$('#pasteError').textContent, $('#pasteBox').open]; $('#pasteBox').close();
+  $('#names').click(); $('#nameModule').value = 'wire'; $('#nameGo').click(); r.badName = $('#nameError').textContent; $('#nameModule').value = 'picker'; $('#nameOut').value = 'q'; $('#nameGo').click(); await sleep(20); await idle(); r.named = seen();
+  await set('n', '1'); await set('m', '8'); for (const c of all('.cell')) if (c.dataset.value !== '?') { key(c, '?'); } await idle(); r.empty = seen();
+  await load('#tt=nonsense'); await idle(); r.badLink = seen();
+  if (jobs.kill && $('#backend').value === 'gpu') {    // the device goes away in the middle of a fit
+    await load('#tt=alu2'); await idle(); page.contentWindow.GPUBuffer.prototype.mapAsync = () => Promise.reject(new Error('device lost')); await set('preset', 'maj3'); r.killed = {...seen(), backend: $('#backend').value};
+  }
+} catch (e) { out.error = [e.message, ...errors, e.stack].join('\n'); }
+await fetch('/result', {method: 'POST', body: JSON.stringify(out)});
+</script>

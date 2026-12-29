@@ -1,0 +1,31 @@
+-- The exactus solver: sparse Walsh-Fourier polynomials for Boolean functions of up to six inputs, in the
+-- +1/-1 encoding (bit 1 is +1, bit 0 is -1).
+--
+-- Every formula the browser, CPU and Metal solvers evaluate is stated here once. src/live.py lowers this file
+-- through sel2metal, and '[...] marks a derivative the compiler takes: no gradient is written by hand.
+-- The solvers add up terms over rows and monomials, and run the loop over epochs; nothing else is outside.
+
+-- 1. One Walsh monomial: the product of the inputs x_j that are in the set S, where s_j = 1 says that j is in S.
+--    A factor is x_j when s_j = 1, and 1 when s_j = 0.
+factor(x, s) = 1.0 + s * (x - 1.0)
+walsh(x0, x1, x2, x3, x4, x5, s0, s1, s2, s3, s4, s5) =
+  factor(x0, s0) * factor(x1, s1) * factor(x2, s2) * factor(x3, s3) * factor(x4, s4) * factor(x5, s5)
+
+-- 2. The polynomial is the sum over S of term(w_S, walsh_S(x)).
+term(w, phi) = w * phi
+
+-- 3. The loss: the mean over the batch of row_loss, plus the sum over S of ridge(w_S).
+square(u) = u * u
+row_loss(p, y) = square(p - y)
+ridge(w, lam) = 0.5 * lam * square(w)
+
+-- 4. Its gradient in one weight. One row gives row_grad; batch_grad takes their sum over the batch.
+row_grad(p, y, w, phi) = '[p] row_loss(p, y) * '[w] term(w, phi)
+batch_grad(total, rows, w, lam) = total / rows + '[w] ridge(w, lam)
+
+-- 5. The update: the gradient, scaled so that its length is at most gmax (gmax = 0 leaves it alone), times the rate.
+clip(g, norm, gmax) = g * ((gmax <= 0.0) + (gmax > 0.0) * min(1.0, gmax / max(norm, 1e-30)))
+descend(w, g, norm, gmax, lr) = w - lr * clip(g, norm, gmax)
+
+-- 6. Soft-L1 shrinkage, applied when a stage ends: small weights become exactly zero.
+shrink(w, tau) = sign(w) * max(abs(w) - tau, 0.0)

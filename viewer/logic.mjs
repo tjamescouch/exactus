@@ -1,0 +1,133 @@
+// From a truth table to gates: minimal DNF (Quine-McCluskey, exact cover), ANF (Moebius transform over GF(2)), and the
+// checks that hold them to the table. A row is an integer whose bit j is input j. A product term is {care, value}:
+// input j is in it when bit j of care is set, and bit j of value says which way.
+
+export const popcount = x => { let n = 0; for (; x; x &= x - 1) n++; return n; };
+export const holds = (term, row) => (row & term.care) === term.value;
+export const evalDnf = (terms, row) => +terms.some(t => holds(t, row));
+export const evalAnf = (masks, row) => masks.reduce((a, m) => a ^ +((row & m) === m), 0);
+
+// The largest products that are true on no row outside on and dc, and on at least one row of on.
+export function primeImplicants(n, on, dc = []) {
+  const full = 2 ** n - 1, primes = [];
+  let level = new Map([...on, ...dc].map(r => [`${full},${r}`, {care: full, value: r}]));
+  while (level.size) {
+    const next = new Map(), merged = new Set();
+    for (const [key, {care, value}] of level) for (let bit = 1; bit <= full; bit <<= 1) {
+      const other = `${care},${value ^ bit}`;
+      if (!(care & bit) || !level.has(other)) continue;
+      merged.add(key).add(other);
+      next.set(`${care ^ bit},${value & ~bit}`, {care: care ^ bit, value: value & ~bit});
+    }
+    for (const [key, t] of level) if (!merged.has(key)) primes.push(t);
+    level = next;
+  }
+  return primes.filter(t => on.some(r => holds(t, r))).sort((a, b) => popcount(a.care) - popcount(b.care) || b.care - a.care || b.value - a.value);
+}
+
+// The fewest primes that cover `on`, and among those the fewest literals: what Petrick's method gives, by branch and
+// bound. `proven` is false if the search was cut off, and the cover is then only the best one found.
+export function minimalCover(primes, on, most = 200000) {
+  const cost = primes.map(t => 1000 + popcount(t.care)), covers = primes.map(t => new Set(on.filter(r => holds(t, r))));
+  let best = null, bound = Infinity, nodes = 0;
+  const search = (rows, cols, chosen, spent) => {
+    if (++nodes > most) return;
+    for (let again = true; again && rows.length;) {
+      again = false;
+      // A prime that covers nothing more than a cheaper one does is never needed.
+      const left = new Map(cols.map(c => [c, rows.filter(r => covers[c].has(r))]));
+      cols = cols.filter(c => left.get(c).length && !cols.some(d => d !== c && (cost[d] < cost[c] || (cost[d] === cost[c] && (left.get(d).length > left.get(c).length || d < c))) && left.get(c).every(r => covers[d].has(r))));
+      const only = rows.map(r => cols.filter(c => covers[c].has(r))).find(cs => cs.length === 1);
+      if (only) { chosen = [...chosen, only[0]]; spent += cost[only[0]]; rows = rows.filter(r => !covers[only[0]].has(r)); again = true; }
+    }
+    if (!rows.length) { if (spent < bound) { bound = spent; best = chosen; } return; }
+    // Rows no two of which share a prime each need one of their own.
+    let least = spent; const taken = new Set();
+    const by = rows.map(r => cols.filter(c => covers[c].has(r))).sort((a, b) => a.length - b.length);
+    for (const cs of by) if (!cs.some(c => taken.has(c))) { least += Math.min(...cs.map(c => cost[c])); cs.forEach(c => taken.add(c)); }
+    if (least >= bound) return;
+    let rest = cols;
+    for (const c of [...by[0]].sort((a, b) => rows.filter(r => covers[b].has(r)).length - rows.filter(r => covers[a].has(r)).length || cost[a] - cost[b])) {
+      search(rows.filter(r => !covers[c].has(r)), rest.filter(d => d !== c), [...chosen, c], spent + cost[c]);
+      rest = rest.filter(d => d !== c);
+    }
+  };
+  search([...on], primes.map((_, i) => i), [], 0);
+  if (!best) {    // cut off before the first cover: take primes greedily
+    best = []; let rows = [...on];
+    while (rows.length) { const c = primes.map((_, i) => i).sort((a, b) => rows.filter(r => covers[b].has(r)).length - rows.filter(r => covers[a].has(r)).length)[0]; best.push(c); rows = rows.filter(r => !covers[c].has(r)); }
+  }
+  return {terms: best.sort((a, b) => a - b).map(i => primes[i]), proven: nodes <= most};
+}
+
+// Coefficients a[S] of the XOR of products that equals the table. Its own inverse.
+export function anfTransform(bits) {
+  const a = Uint8Array.from(bits);
+  for (let step = 1; step < a.length; step <<= 1) for (let m = 0; m < a.length; m++) if (m & step) a[m] ^= a[m ^ step];
+  return a;
+}
+export const anfTerms = bits => [...anfTransform(bits)].flatMap((c, m) => c ? [m] : []).sort((a, b) => popcount(a) - popcount(b) || b - a);
+
+// Where to cut the polynomial into 0 and 1. Its sign, if no other cut gets more of the labelled rows right; else the
+// best midpoint. Values are first rounded to 1/1024, so float32 and float64 cut alike; a value at the cut is 0.
+export function cutLogits(yhat, cells) {
+  const q = Array.from(yhat, v => Math.round(v * 1024)), rows = q.map((_, r) => r).filter(r => cells[r] !== '?');
+  const right = t => rows.reduce((n, r) => n + +((q[r] > t) === (cells[r] === '1')), 0);
+  const seen = [...new Set(rows.map(r => q[r]))].sort((a, b) => a - b);
+  let cut = 0, most = right(0);
+  for (const t of [...seen.slice(1).map((v, i) => (v + seen[i]) / 2), (seen[0] ?? 0) - 1, (seen.at(-1) ?? 0) + 1].sort((a, b) => Math.abs(a) - Math.abs(b))) if (right(t) > most) { cut = t; most = right(t); }
+  return {cut: cut / 1024, bits: q.map(v => +(v > cut))};
+}
+
+// The gates of one output. `bits` is the fit's answer at every row, `cells` what was asked for ('0', '1' or '?').
+// With free set, the '?' rows may come out either way, whichever makes the logic smaller.
+export function extract(n, bits, cells, free, form = 'auto') {
+  const rows = [...bits.keys()], loose = r => free && cells[r] === '?';
+  const on = rows.filter(r => bits[r] && !loose(r)), dc = rows.filter(loose);
+  const {terms: dnf, proven} = minimalCover(primeImplicants(n, on, dc), on);
+  const table = rows.map(r => evalDnf(dnf, r)), anf = anfTerms(table);
+  if (rows.some(r => evalAnf(anf, r) !== table[r])) throw new Error('DNF and ANF disagree');    // cannot happen; never show gates if it does
+  const known = rows.filter(r => cells[r] !== '?'), wrong = known.filter(r => table[r] !== +cells[r]);
+  const size = {dnf: dnf.reduce((s, t) => s + popcount(t.care), 0) + (dnf.length > 1 ? dnf.length : 0), anf: anf.reduce((s, m) => s + (popcount(m) > 1 ? popcount(m) : 0), 0) + (anf.length > 1 ? anf.reduce((s, m) => s + (m ? 2 : 1), 0) : 0)};
+  return {dnf, anf, table, wrong, known: known.length, proven, use: form === 'auto' ? (size.anf < size.dnf ? 'anf' : 'dnf') : form};
+}
+
+// Inputs are written as a table shows them, the highest bit first.
+const shown = n => Array.from({length: n}, (_, i) => n - 1 - i);
+const literal = (names, t, not) => shown(names.length).flatMap(j => (t.care >> j) & 1 ? [((t.value >> j) & 1 ? '' : not) + names[j]] : []);
+export const dnfText = (terms, names) => terms.map(t => literal(names, t, '¬').join('·') || '1').join(' ∨ ') || '0';
+export const anfText = (masks, names) => masks.map(m => literal(names, {care: m, value: m}, '').join('·') || '1').join(' ⊕ ') || '0';
+
+// Each output as gates: {invert, op: 'OR' | 'XOR', terms: [[{input, not}]]}, or {constant}. Inverters on inputs are shared.
+export function netlist({n, outputs}) {
+  const gates = {INV: 0, AND: 0, OR: 0, XOR: 0}, inverted = new Set();
+  const outs = outputs.map(o => {
+    const anf = o.use === 'anf', one = anf && o.anf[0] === 0, list = anf ? o.anf.filter(m => m).map(m => ({care: m, value: m})) : o.dnf;
+    if (!list.length || list.some(t => !t.care)) return {constant: anf ? +one : +(list.length > 0)};
+    const terms = list.map(t => shown(n).filter(j => (t.care >> j) & 1).map(j => ({input: j, not: !((t.value >> j) & 1)})));
+    terms.flat().forEach(l => l.not && inverted.add(l.input));
+    gates.AND += terms.filter(t => t.length > 1).length;
+    if (terms.length > 1) gates[anf ? 'XOR' : 'OR']++;
+    if (one) gates.INV++;
+    return {invert: one, op: anf ? 'XOR' : 'OR', terms};
+  });
+  gates.INV += inverted.size;
+  return {inputs: n, inverted: [...inverted].sort((a, b) => a - b), outputs: outs, gates};
+}
+
+// Eigenvalues of A^T A by Jacobi rotations, smallest first. A is an array of rows.
+export function gramEigenvalues(A) {
+  const M = A[0]?.length ?? 0, G = Array.from({length: M}, (_, i) => Float64Array.from({length: M}, (_, j) => A.reduce((s, r) => s + r[i] * r[j], 0)));
+  for (let sweep = 0; sweep < 40; sweep++) {
+    let off = 0;
+    for (let i = 0; i < M; i++) for (let j = 0; j < i; j++) off += G[i][j] ** 2;
+    if (off < 1e-20) break;
+    for (let p = 0; p < M; p++) for (let q = p + 1; q < M; q++) {
+      if (Math.abs(G[p][q]) < 1e-14) continue;
+      const h = (G[q][q] - G[p][p]) / (2 * G[p][q]), t = (h < 0 ? -1 : 1) / (Math.abs(h) + Math.sqrt(h * h + 1)), c = 1 / Math.sqrt(t * t + 1), s = t * c;
+      for (let k = 0; k < M; k++) { const a = G[k][p], b = G[k][q]; G[k][p] = c * a - s * b; G[k][q] = s * a + c * b; }
+      for (let k = 0; k < M; k++) { const a = G[p][k], b = G[q][k]; G[p][k] = c * a - s * b; G[q][k] = s * a + c * b; }
+    }
+  }
+  return G.map((r, i) => Math.max(0, r[i])).sort((a, b) => a - b);
+}

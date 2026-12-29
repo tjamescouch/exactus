@@ -2,14 +2,14 @@
 
 ## single-source `.sel` lowering
 
-- express the browser-targeted $\pm 1$ walsh-polynomial forward pass, regularized loss, and parameter gradients once in `sel/exactus.sel` and lower them via `sel2metal` to webgpu wgsl, javascript fallback, and metal/c++ rather than hand-maintaining divergent shader math [not-implemented: webgpu browser workbench]
+- express the browser-targeted $\pm 1$ walsh-polynomial forward pass, regularized loss, and parameter gradients once in `sel/exactus.sel` and lower them via `sel2metal` to webgpu wgsl, javascript fallback, and metal/c++ rather than hand-maintaining divergent shader math
 - guard all pascal combinadic tables against `uint32` overflow (`rows >= D + degree`, `cols = degree + 1`) so monomial rank/unrank indices agree identically across python, c++/metal, javascript, and wgsl
 
 ## zero-backend static workbench
 
-- `viewer/index.html` must deploy as a purely static site on github pages with zero backend servers, zero cloud compute dependencies, and zero external runtime telemetry [not-implemented: webgpu browser workbench]
-- interactive truth-table cells must use accessible aria grid markup with deterministic `[data-row]` and `[data-bit]` attributes and full keyboard navigation [not-implemented: webgpu browser workbench]
-- emitted verilog modules and self-checking testbenches must conform to synthesizable combinational ieee 1364-2005 (`iverilog -g2005`) and interoperate cleanly with `owaveform` and `sel2rtl` [not-implemented: webgpu browser workbench]
+- `viewer/index.html` must deploy as a purely static site on github pages with zero backend servers, zero cloud compute dependencies, and zero external runtime telemetry
+- interactive truth-table cells must use accessible aria grid markup with deterministic `[data-row]` and `[data-bit]` attributes and full keyboard navigation
+- emitted verilog modules and self-checking testbenches must conform to synthesizable combinational ieee 1364-2005 (`iverilog -g2005`) and interoperate cleanly with `owaveform` and `sel2rtl` [partial: `sel2rtl` reads `.sel` and never verilog, so nothing is handed to it; the emitted files were checked only with the `iverilog` and `owaveform` it also uses]
 
 ## bit-exact boolean verification
 
