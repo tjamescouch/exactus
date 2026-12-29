@@ -1,5 +1,9 @@
 # Exactus — Learn Digital Circuits from Partial Truth Tables
 
+[![A seven-segment truth table with don't-care rows, its Walsh spectrum, and the gate schematic recovered from it](viewer/hero.png)](https://tjamescouch.github.io/exactus/)
+
+**[Open it in your browser](https://tjamescouch.github.io/exactus/)**
+
 > [!WARNING]
 > **Experimental Research Archive — Nothing Is Proven Here.** This repository contains early, exploratory prototypes shared strictly for curiosity and historical context. No mathematical, empirical, or production claims are proven or guaranteed, and the code is not actively maintained.
 
