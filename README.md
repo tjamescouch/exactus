@@ -1,5 +1,8 @@
 # Exactus — Learn Digital Circuits from Partial Truth Tables
 
+> [!WARNING]
+> **Experimental Research Archive — Nothing Is Proven Here.** This repository contains early, exploratory prototypes shared strictly for curiosity and historical context. No mathematical, empirical, or production claims are proven or guaranteed, and the code is not actively maintained.
+
 Exactus recovers **Boolean circuits from partial truth tables** using low‑degree polynomial models in ±1 encoding, trained on Apple Silicon (Metal). It extracts **interpretable logic** (DNF / ANF), verifies against **exhaustive truth tables**, and writes reproducible artifacts.
 
 > Why ±1? Mapping bits to {−1,+1} turns many Boolean functions into **linear or low‑degree polynomials**, so we can learn exact logic with standard regression—no discrete search.
