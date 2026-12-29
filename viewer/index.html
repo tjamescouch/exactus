@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0a0a0a">
+<title>exactus — truth table to Verilog</title>
+<meta name="description" content="Paint a partial truth table, watch its Walsh spectrum being fitted on WebGPU, and take away the minimal gates as Verilog with a self-checking testbench.">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#0a0a0a;color:#e5e5e5;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace}
+#app{display:grid;grid-template-rows:auto minmax(0,1fr);height:100vh;height:100dvh}
+header,.bar{display:flex;align-items:center;gap:8px;padding:6px 12px;border-bottom:1px solid #1f1f22;flex-wrap:wrap}
+h1{font-weight:700;letter-spacing:1.8px;color:#fff;font-size:12.5px;margin:0 6px 0 0}h1 span{color:#777;font-weight:400}
+h2{font-size:10.5px;letter-spacing:.8px;color:#96969d;font-weight:500;margin:0}
+select,button,input,textarea,.link{background:#101011;color:#d4d4d8;border:1px solid #2e2e32;padding:3px 9px;font:inherit;border-radius:2px}
+select,button,.link{cursor:pointer;white-space:nowrap}.link{text-decoration:none;display:inline-block}
+select:hover,button:hover:enabled,.link:hover{border-color:#8a8a90;color:#fff}button:disabled,.link[aria-disabled]{opacity:.4;cursor:default}
+.primary{background:#fff;color:#000;border-color:#fff;font-weight:700}button.primary:hover:enabled{background:#d4d4d8;color:#000}
+:focus-visible{outline:2px solid #fff;outline-offset:1px}
+label{color:#96969d;display:inline-flex;align-items:center;gap:6px}
+.push{margin-left:auto}
+#verdict{font-weight:700;letter-spacing:.6px;border:1px solid #6a6a70;border-radius:2px;padding:3px 10px;color:#e5e5e5;white-space:nowrap}
+#verdict[data-state=exact]{background:#fff;color:#000;border-color:#fff}#verdict[data-state=wrong]{border:1px dashed #fff;color:#fff}
+main{display:grid;grid-template-columns:minmax(330px,max(33vw,min(440px,38vw))) minmax(0,1fr);min-height:0}
+#left{display:grid;grid-template-rows:auto minmax(0,1fr) auto;border-right:1px solid #1f1f22;min-height:0;min-width:0}
+#right{display:grid;grid-template-rows:auto minmax(130px,34vh) auto auto minmax(0,1fr);min-height:0;min-width:0}
+#scroll{overflow:auto;padding:0 12px 12px}
+#grid{border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums;user-select:none;-webkit-user-select:none}
+#grid th{font-weight:500;color:#96969d;padding:3px 7px;text-align:center}
+#grid thead th{position:sticky;top:0;background:#0a0a0a;z-index:1;color:#e5e5e5;border-bottom:1px solid #2a2a2e;height:30px}
+#grid thead th.in{color:#96969d}#grid .n{color:#77777e;text-align:right;padding-left:0}
+#grid .first{border-left:1px solid #2a2a2e}
+#grid td{padding:1px;text-align:center}
+.cell{position:relative;min-width:36px;height:26px;cursor:pointer;color:#fff;border-radius:2px}
+.cell span{display:block;min-width:34px;line-height:24px;border:1px solid #2a2a2e;border-radius:2px}
+.cell[data-value="1"] span{background:#e5e5e5;color:#000;border-color:#e5e5e5;font-weight:700}.cell[data-value="?"] span{color:#96969d;border-style:dashed}
+.cell:hover span{border-color:#fff}.cell[data-value="?"] small{color:#c4c4ca;font-size:10px;margin-left:2px}
+.cell.bad span{outline:2px solid #fff;outline-offset:1px}.cell:focus-visible{outline-offset:0}
+#grid tr.now th{color:#fff}#grid .mark{min-width:58px;text-align:left;color:#96969d;white-space:nowrap}#grid .mark.bad{color:#fff;font-weight:700}
+#corrupt{border-top:1px solid #1f1f22;padding:8px 12px;display:grid;gap:6px}#corrupt label{display:grid;grid-template-columns:104px minmax(0,1fr) 42px}#corrupt output{color:#fff;text-align:right}
+input[type=range]{accent-color:#fff;padding:0;border:0;min-width:0;width:100%}input[type=number]{width:84px}
+#corrupt p,#why{margin:0;color:#b4b4bb;text-wrap:pretty}
+#stage{position:relative;min-height:0;margin:6px 10px;border:1px solid #2a2a2e;border-radius:6px;overflow:hidden}
+#scope{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:crosshair}#scope:focus-visible{outline-offset:-3px}
+#card{position:absolute;right:10px;top:20px;background:rgba(10,10,10,.93);border:1px solid #3a3a40;border-radius:3px;padding:4px 9px;pointer-events:none}#card:empty{display:none}
+#meters{display:flex;flex-wrap:wrap;gap:4px 20px;padding:4px 12px;margin:0;font-variant-numeric:tabular-nums}#meters div{display:flex;gap:6px}dt{color:#96969d}dd{margin:0;color:#fff}
+#why{padding:2px 12px 8px;border-bottom:1px solid #1f1f22;min-height:28px}
+#out{display:grid;grid-template-rows:auto minmax(0,1fr);min-height:0}
+[role=tab]{border-color:transparent;background:none;color:#96969d}[role=tab][aria-selected=true]{border-color:#fff;color:#fff;background:#1b1b1d}
+[role=tabpanel]{overflow:auto;padding:10px 14px;min-height:0}[role=tabpanel][hidden]{display:none}
+pre{margin:0;font:inherit;line-height:1.55;tab-size:2}.k{color:#fff;font-weight:700}.c{color:#96969d;font-style:italic}.s{color:#b4b4bb}
+#equations{display:grid;gap:14px}#equations h3{margin:0;font-size:12px;color:#fff}#equations h3 small{color:#96969d;font-weight:400;margin-left:8px}#equations p{margin:2px 0;padding-left:52px;text-indent:-52px;overflow-wrap:anywhere}#equations i{display:inline-block;width:52px;text-indent:0;color:#96969d;font-style:normal}#equations p:not(.used){color:#96969d}
+svg .wire,svg .line{fill:none;stroke:#8a8a90;stroke-width:1.2}svg .rail{stroke:#4a4a50}svg .body{fill:#0a0a0a;stroke:#d4d4d8;stroke-width:1.3}svg text{fill:#e5e5e5;font:11px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}svg .dot{fill:#8a8a90}
+svg .wire.on{stroke:#fff;stroke-width:2.2}svg .wire.off{stroke:#4a4a50}svg .dot.on{fill:#fff}svg .dot.off{fill:#4a4a50}svg .on>.body{stroke:#fff;stroke-width:2}svg .off>.body{stroke:#77777e}svg text.off{fill:#96969d}svg text.on{fill:#fff;font-weight:700}
+.gate{outline:0;cursor:help}.gate:hover .body,.gate:focus .body{fill:#3a3a40;stroke:#fff}
+#gatebar{position:sticky;top:-10px;margin:-10px -14px 6px;padding:6px 14px;background:#0a0a0a;color:#b4b4bb;border-bottom:1px solid #18181a}
+.stale{opacity:.4}
+dialog{background:#0f0f10;color:#e5e5e5;border:1px solid #4a4a50;border-radius:6px;max-width:560px;width:calc(100vw - 24px);padding:16px}dialog::backdrop{background:rgba(0,0,0,.6)}dialog h2{color:#fff;font-size:12.5px;margin-bottom:8px}dialog p{margin:0 0 10px;color:#b4b4bb}dialog textarea{width:100%;height:210px;resize:vertical}dialog label{display:grid;grid-template-columns:70px minmax(0,1fr);margin-bottom:8px}dialog .bad{color:#fff;font-weight:700;min-height:18px}dialog form>div:last-child{display:flex;gap:8px;justify-content:flex-end}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@media (max-width:900px){html,body{height:auto}#app,main,#right,#left,#out{display:block;height:auto}#left{border-right:0}#scroll{max-height:60vh}#stage{height:240px}.push{margin-left:0}[role=tabpanel]{max-height:75vh}#corrupt{border-bottom:1px solid #1f1f22}}
+@media (pointer:coarse){.cell{height:40px;min-width:44px}.cell span{line-height:36px}select,button,.link{padding:7px 11px}}
+</style>
+<div id="app">
+  <header>
+    <h1>EX<span>/</span>ACTUS</h1>
+    <select id="preset" aria-label="Preset truth table"></select>
+    <button id="share">COPY LINK</button>
+    <label class="push">compute <select id="backend"></select></label>
+    <span id="verdict" role="status">STARTING</span>
+  </header>
+  <main>
+    <section id="left" aria-label="Truth table">
+      <div class="bar">
+        <h2>TRUTH TABLE</h2>
+        <label>in <select id="n" aria-label="Number of inputs"></select></label>
+        <label>out <select id="m" aria-label="Number of outputs"></select></label>
+        <button id="names">NAMES</button><button id="paste">PASTE</button><button id="csv" title="Download the table as CSV">CSV</button>
+      </div>
+      <div id="scroll"><table id="grid" role="grid" aria-label="Truth table: arrow keys move, Space changes a cell, 0 1 and ? set it"></table></div>
+      <div id="corrupt">
+        <label>rows kept <input id="p" type="range" min="5" max="100" step="5" value="100"><output id="pOut"></output></label>
+        <label>bits flipped <input id="eps" type="range" min="0" max="30" step="1" value="0"><output id="epsOut"></output></label>
+        <div><label style="display:inline-flex">seed <input id="seed" type="number" min="0" max="999999" value="1"></label></div>
+        <p id="truth"></p>
+      </div>
+    </section>
+    <section id="right" aria-label="Fit and circuit">
+      <div class="bar">
+        <h2>WALSH SPECTRUM</h2>
+        <label>output <select id="bit"></select></label>
+        <label>highest degree <select id="degree"></select></label>
+        <label>? cells <select id="free"><option value="0">as the fit says</option><option value="1">whichever is smaller</option></select></label>
+      </div>
+      <div id="stage"><canvas id="scope" tabindex="0" role="img" aria-label="Walsh spectrum"></canvas><div id="card"></div></div>
+      <dl id="meters">
+        <div><dt>epoch</dt><dd id="epoch">0</dd></div><div><dt>residual mse</dt><dd id="mse">–</dd></div>
+        <div title="Smallest singular value of the labelled rows' design matrix. 0 means that other polynomials fit the same rows."><dt>σ min</dt><dd id="sigma">–</dd></div>
+        <div title="How many monomials the labelled rows can tell apart, of how many there are"><dt>rank</dt><dd id="rank">–</dd></div>
+        <div title="The largest difference between any weight from WebGPU and from the JavaScript reference"><dt>GPU − CPU</dt><dd id="diff">–</dd></div>
+      </dl>
+      <p id="why"></p>
+      <div id="out">
+        <div class="bar">
+          <div role="tablist" aria-label="Circuit">
+            <button role="tab" id="tab-logic" aria-controls="view-logic">LOGIC</button><button role="tab" id="tab-schematic" aria-controls="view-schematic">SCHEMATIC</button><button role="tab" id="tab-verilog" aria-controls="view-verilog">VERILOG</button><button role="tab" id="tab-testbench" aria-controls="view-testbench">TESTBENCH</button>
+          </div>
+          <label>gates from <select id="form"><option value="auto">the smaller</option><option value="dnf">DNF</option><option value="anf">ANF</option></select></label>
+          <span class="push"></span>
+          <button id="copy" class="act">COPY</button><button id="saveV" class="act">.v</button><button id="saveTb" class="act">_tb.v</button>
+          <a id="owaveform" class="link primary act" target="_blank" rel="noopener">OPEN IN OWAVEFORM</a>
+        </div>
+        <div role="tabpanel" id="view-logic" aria-labelledby="tab-logic" tabindex="0"><div id="equations"></div></div>
+        <div role="tabpanel" id="view-schematic" aria-labelledby="tab-schematic" tabindex="0" hidden><div id="gatebar"></div><div id="schematic"></div></div>
+        <div role="tabpanel" id="view-verilog" aria-labelledby="tab-verilog" tabindex="0" hidden><pre id="verilog"></pre></div>
+        <div role="tabpanel" id="view-testbench" aria-labelledby="tab-testbench" tabindex="0" hidden><pre id="testbench"></pre></div>
+      </div>
+    </section>
+  </main>
+</div>
+<div id="live" class="sr" aria-live="polite"></div>
+<dialog id="pasteBox" aria-labelledby="pasteTitle"><form method="dialog"><h2 id="pasteTitle">PASTE A TRUTH TABLE</h2>
+  <p>CSV, Markdown, or bare digits. Inputs first, highest bit first, then outputs; put | between them if it could be unclear. Missing rows count as ?.</p>
+  <textarea id="pasteText" aria-label="Truth table text" spellcheck="false" placeholder="a,b,y&#10;0,0,0&#10;0,1,1&#10;1,0,1&#10;1,1,?"></textarea><p class="bad" id="pasteError" role="alert"></p>
+  <div><button value="cancel" formnovalidate>CANCEL</button><button id="pasteGo" class="primary" value="go">USE THIS TABLE</button></div></form></dialog>
+<dialog id="nameBox" aria-labelledby="nameTitle"><form method="dialog"><h2 id="nameTitle">MODULE AND PORT NAMES</h2>
+  <p>In the order of the columns. x1 x0 becomes one port, x[1:0].</p>
+  <label>module <input id="nameModule" autocomplete="off" spellcheck="false"></label><label>inputs <input id="nameIn" autocomplete="off" spellcheck="false"></label><label>outputs <input id="nameOut" autocomplete="off" spellcheck="false"></label><p class="bad" id="nameError" role="alert"></p>
+  <div><button value="cancel" formnovalidate>CANCEL</button><button id="nameGo" class="primary" value="go">RENAME</button></div></form></dialog>
+<script type="module" src="app.mjs"></script>
+</html>

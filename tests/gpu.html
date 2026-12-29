@@ -1,0 +1,13 @@
+<!doctype html>
+<meta charset="utf-8"><title>exactus: the kernels on WebGPU</title>
+<script type="module">
+// Opened by chrome.py: takes jobs from /jobs, runs them on WebGPU, posts the answers.
+import {openGpu} from '../viewer/gpu.mjs';
+import {run} from './jobs.mjs';
+const out = {adapter: null, results: {}};
+try {
+  const jobs = await (await fetch('/jobs')).json(), gpu = await openGpu();
+  if (gpu) { out.adapter = gpu.label || 'unnamed'; out.results = await run(jobs, gpu); }
+} catch (e) { out.error = e.stack || String(e); }
+await fetch('/result', {method: 'POST', body: JSON.stringify(out)});
+</script>

@@ -20,6 +20,49 @@ This repository is focused on **logic recovery**. The high‑dimensional “bitw
 
 ---
 
+## Workbench: truth table to Verilog in the browser
+
+`viewer/index.html` is a static page. Paint a truth table with `0`, `1` and `?`, watch its Walsh spectrum being fitted on WebGPU (or in JavaScript where there is none), and take away minimal gates as Verilog with a self‑checking testbench. It needs a web server, because browsers do not load modules from `file://`:
+
+```bash
+python3 -m http.server 8000 --directory viewer    # then open http://localhost:8000
+```
+
+- **Table.** Up to 6 inputs and 8 outputs. Click a cell or press Space to change it, arrow keys move, `0` `1` `?` set it. Paste CSV, Markdown or bare digits. The two sliders hide rows and flip bits, repeatably for one seed.
+- **EXACT** appears only if every cell set to `0` or `1` comes out of the *extracted gates*. Cells that do not are outlined and counted. If σ_min is 0, the page says that other circuits fit the same table.
+- **Output.** DNF and ANF for each output, a schematic, Verilog, a testbench, and a link that opens both files in [owaveform](https://github.com/tjamescouch/owaveform). The table itself travels in the page's own link.
+
+The same thing without a browser:
+
+```bash
+node tools/export_rtl.mjs fa -o out          # a preset, or a CSV file with a heading
+iverilog -g2005 -Wall -o out/sim out/fa.v out/fa_tb.v && vvp -n out/sim
+```
+
+The arithmetic is stated once, in `sel/exactus.sel`; [sel2metal](https://github.com/tjamescouch/sel2metal) takes the gradients. `python3 src/live.py` writes the WGSL, JavaScript and Metal/C++ kernels, which are committed, so sel2metal is needed only to change them.
+
+### What was checked
+
+```bash
+python3 -m pytest tests/test_workbench.py -ra -s
+```
+
+- **Logic:** 14 presets in three forms and 120 random tables (1–6 inputs, up to 90% `?`) match on every specified cell. Up to 4 inputs, 150 DNF covers have as few terms as `qm_minimize.py` finds.
+- **Verilog:** every one of those circuits passes its testbench in `iverilog -g2005 -Wall` with no warnings. Each single wrong cell in one 3‑input table makes the testbench fail, and an open one does not. `yosys` finds no latches in four of the circuits.
+- **Solvers:** the existing solver in `mc_network_metal.mm`, the generated C++, Metal and JavaScript kernels, and WebGPU agree within 1e‑5 on every weight and prediction. WebGPU was run on an Apple GPU and on Chrome's software adapter. The gradients match finite differences of the loss.
+- **Page:** driven in headless Chrome with WebGPU, without it, and with WebGPU made to fail during a fit.
+
+A check whose tool is missing (Chrome, iverilog, yosys, a C++ compiler, sel2metal) is skipped by name. CI has no Mac and no sel2metal, so it skips the Metal run and the check that the generated kernels are up to date.
+
+### Known limits
+
+- With `?` cells, EXACT is about the cells you set. What the open ones become is one completion among many, not a recovered truth.
+- DNF is minimal for each output on its own; no gates are shared between outputs. If the search for a smaller cover runs out of steps, the page says so.
+- Flipped bits are fitted like any others at full degree. Lowering the highest degree is the only defence, and the page does not choose it for you.
+- There is no link to `ologic`: it has no published page to open yet.
+
+---
+
 ## Key results
 
 Run the benchmark; it prints accuracy at different label coverages `p` and saves artifacts in `results/`.
@@ -167,7 +210,7 @@ python scripts/summarize_results.py --dir results > RESULTS_TABLE.md
 
 ## Roadmap (logic‑first)
 
-- Export learned blocks to **Verilog/BLIF**.
+- Export learned blocks to **BLIF** (Verilog is done, see the workbench).
 - Compose larger modules: half/full adders, ripple adders, ALU slices.
 - Robustness: label noise, missing/conflicting labels.
 - Batched multi‑block fitting; visualization for failure modes.

@@ -1,0 +1,32 @@
+// What the Python tests ask of the viewer's modules, in Node and in Chrome alike.
+import {exactusFitStep, exactusPredict} from '../viewer/exactus.sel.mjs';
+import {evalAnf, evalDnf, minimalCover, primeImplicants} from '../viewer/logic.mjs';
+import {cpuBackend, makePlan, recover, solve} from '../viewer/solver.mjs';
+import {corrupt, readHash, readTable, writeHash, writeTable} from '../viewer/table.mjs';
+import {emitVerilogModule, emitVerilogTestbench} from '../viewer/verilog.mjs';
+
+const all = n => Array.from({length: 2 ** n}, (_, r) => r);
+export const ops = {
+  async recover(j, backend) {
+    const plan = makePlan(j), last = await solve(plan, backend), r = recover(plan, last, j), spec = {name: j.name ?? 'dut', inputs: j.inputs ?? all(6).slice(0, j.n).map(i => 'x' + i), outputs: j.outputs ?? all(3).slice(0, j.m).map(i => 'y' + i)};
+    return {exact: r.exact, known: r.known, wrong: r.wrong, w: last.w.map(v => [...v]), yhat: last.yhat.map(v => [...v]), sigma: plan.outputs.map(o => o.sigma), rank: plan.outputs.map(o => o.rank), masks: plan.masks,
+      tables: r.outputs.map(o => o.table.join('')), dnf: r.outputs.map(o => all(j.n).map(x => evalDnf(o.dnf, x)).join('')), anf: r.outputs.map(o => all(j.n).map(x => evalAnf(o.anf, x)).join('')), terms: r.outputs.map(o => o.dnf.length), proven: r.outputs.every(o => o.proven),
+      v: emitVerilogModule(spec, r), tb: emitVerilogTestbench(spec, j)};
+  },
+  // Some epochs of one batch schedule from given weights: every backend has to walk the same path.
+  async steps(j, backend) {
+    const {n, rows, target, masks, w0, epochs, batch, lr, lam, gmax, tau} = j;
+    if (backend === cpuBackend) { const w = exactusFitStep(rows, target, masks, w0, {epochs, batch, lr, lam, gmax, tau}); return {w: [...w], yhat: [...exactusPredict(all(n), masks, w)]}; }
+    const run = await backend.open({n, masks, outputs: [{rows}], lam, gmax, batch, weights: [w0]});
+    try { await run.begin({lr: [lr]}, [target]); const {w, yhat} = await run.step({first: 0, last: masks.length}, epochs, tau); return {w: [...w[0]], yhat: [...yhat[0]]}; } finally { run.close(); }
+  },
+  cover: j => { const c = minimalCover(primeImplicants(j.n, j.on, j.dc), j.on); return {count: c.terms.length, proven: c.proven, table: all(j.n).map(x => evalDnf(c.terms, x)).join('')}; },
+  read: j => { const t = readTable(j.text, j); return {inputs: t.inputs, outputs: t.outputs, cells: t.cells, again: readTable(writeTable(t)).cells, link: readHash(writeHash(t)).cells}; },
+  hash: j => readHash(j.hash),
+  corrupt: j => corrupt(j.cells, j),
+};
+export async function run(jobs, backend = cpuBackend) {
+  const results = {};
+  for (const [name, j] of Object.entries(jobs)) try { results[name] = await ops[j.op](j, backend); } catch (e) { results[name] = {error: e.message}; }
+  return results;
+}

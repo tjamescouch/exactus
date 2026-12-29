@@ -7,3 +7,5 @@ out/
 *.aux
 *.out
 *.log
+__pycache__/
+.pytest_cache/
