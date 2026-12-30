@@ -1,6 +1,6 @@
 // The workbench: the grid on the left is the only state that matters; everything on the right is computed from it.
 import {anfText, dnfText} from './logic.mjs';
-import {LIMITS, cpuBackend, fit, makePlan, recover, solve, verdict as judge} from './solver.mjs';
+import {CUT_SHORT, LIMITS, cpuBackend, fit, makePlan, sameAnswers, solve, verdict as judge} from './solver.mjs';
 import {PRESETS, corrupt, openIn, preset, readHash, readTable, writeHash, writeTable} from './table.mjs';
 import {emitVerilogModule, emitVerilogTestbench, nameProblem} from './verilog.mjs';
 import {Scope, monomialName} from './scope.mjs';
@@ -68,7 +68,18 @@ function change() {
 const frame = () => new Promise(f => { const t = setTimeout(f, 60); requestAnimationFrame(() => { clearTimeout(t); f(); }); });    // a hidden tab gets no animation frames
 const stale = on => { for (const id of ['view-logic', 'view-schematic', 'view-verilog', 'view-testbench', 'truth', 'why']) $(id).classList.toggle('stale', on); for (const b of document.querySelectorAll('.act')) b.tagName === 'A' ? on ? (b.setAttribute('aria-disabled', 'true'), b.removeAttribute('href')) : b.removeAttribute('aria-disabled') : b.disabled = on; };
 
+// One worker at a time; a newer table stops the search for an older one.
+let worker = null, searching = null;
+const halt = () => { if (searching) { worker.terminate(); worker = searching = null; } };
+const gates = (plan, {yhat}, settings) => new Promise((done, failed) => {
+  halt(); worker ??= new Worker(new URL('worker.mjs', import.meta.url), {type: 'module'}); searching = done;
+  worker.onmessage = e => { searching = null; done(e.data); };
+  worker.onerror = e => { e.preventDefault(); halt(); failed(new Error(e.message || 'the worker did not start')); };
+  worker.postMessage({plan, fit: {yhat}, settings});
+});
+
 async function run() {
+  halt();
   const mine = ++turn, plan = makePlan({n: n(), m: m(), cells: S.cells, degree: S.degree});
   verdict('FITTING', 'busy'); stale(true); scope.begin(plan.masks, S.inputs); $('diff').textContent = '–';
   let last;
@@ -85,15 +96,20 @@ async function run() {
     gpu = null; backend = cpuBackend; why = `WebGPU stopped (${e.message}), so this ran in JavaScript. `; backends();
     return run();
   }
-  let note = '';
+  let note = '', ref = last;
   const settings = {free: S.free, form: S.form};
-  result = {plan, last, ...recover(plan, last, settings)};
-  if (backend !== cpuBackend) {    // the same fit on the reference: the tables have to be the same
-    const ref = await solve(plan); if (mine !== turn) return;
-    const other = recover(plan, ref, settings);
-    $('diff').textContent = Math.max(...ref.w.flatMap((w, i) => Array.from(w, (v, k) => Math.abs(v - last.w[i][k])))).toExponential(1);
-    if (String(other.outputs.map(o => o.table)) !== String(result.outputs.map(o => o.table))) { result = {plan, last: ref, ...other}; note = 'WebGPU and JavaScript disagreed on a cell; this is the JavaScript result. '; }
-  }
+  try {
+    if (backend !== cpuBackend) {    // the same fit on the reference: the tables have to be the same
+      ref = await solve(plan); if (mine !== turn) return;
+      $('diff').textContent = Math.max(...ref.w.flatMap((w, i) => Array.from(w, (v, k) => Math.abs(v - last.w[i][k])))).toExponential(1);
+    }
+    let found = await gates(plan, last, settings); if (mine !== turn) return;
+    if (ref !== last && !sameAnswers(plan, last, ref)) {
+      const other = await gates(plan, ref, settings); if (mine !== turn) return;
+      if (String(other.outputs.map(o => o.table)) !== String(found.outputs.map(o => o.table))) { found = other; last = ref; note = 'WebGPU and JavaScript disagreed on a cell; this is the JavaScript result. '; }
+    }
+    result = {plan, last, ...found};
+  } catch (e) { if (mine !== turn) return; verdict('ERROR', 'wrong'); $('why').textContent = e.message; throw e; }
   show(note);
 }
 
@@ -109,7 +125,7 @@ function show(note = '') {
   verdict(said.title, exact ? fits : 'wrong');
   const open = outputs.filter((_, i) => plan.outputs[i].sigma === 0), higher = open.every(o => o.fits === 'degree');    // of the outputs whose polynomial is open
   $('why').textContent = why + note + said.text + ' '
-    + (known && open.length ? `The table leaves the ${plan.degree < n() ? `degree-${plan.degree} ` : ''}polynomial open (σ min = 0): other circuits${higher ? ', all of higher degree,' : ''} fit it as well as this one. ` : '') + (outputs.some(o => !o.proven) ? 'The search for a smaller cover was cut short, so the DNF may not be minimal. ' : '');
+    + (known && open.length ? `The table leaves the ${plan.degree < n() ? `degree-${plan.degree} ` : ''}polynomial open (σ min = 0): other circuits${higher ? ', all of higher degree,' : ''} fit it as well as this one. ` : '') + (outputs.some(o => !o.proven) ? CUT_SHORT + ' ' : '');
   const cells = S.truth.flatMap((c, i) => [...c].map((v, r) => [v, outputs[i].table[r]])).filter(([v]) => v !== '?'), good = cells.filter(([v, g]) => +v === g).length;
   $('truth').textContent = whole() ? 'Hide rows or flip bits to see what the fit makes of a partial or noisy table.' : `Against the original table: ${good} of ${cells.length} cells right.`;
   stale(false); paintGrid(); meters(plan, last); scope.settle(last.w[at.bit]); describe();

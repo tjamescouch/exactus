@@ -79,12 +79,58 @@ export function cutLogits(yhat, cells) {
   return {cut: cut / 1024, bits: q.map(v => +(v > cut))};
 }
 
+// The ANF with the fewest terms, and among those the fewest literals, that gives `bits` at every row not in `loose`.
+// With few loose rows every completion is tried. With more, the terms are first XORed together breadth first: layer w
+// holds what w terms can give at the fixed rows, and two layers meet at what is wanted. `proven` is false if neither
+// could finish, and `terms` is then null.
+const layersOf = {rows: null, layers: null};
+export function smallestAnf(n, bits, loose) {
+  const N = 2 ** n, free = new Set(loose), fixed = [...Array(N).keys()].filter(r => !free.has(r));
+  const every = () => {
+    const ones = v => { v -= (v >>> 1) & 0x55555555; v = (v & 0x33333333) + ((v >>> 2) & 0x33333333); return Math.imul((v + (v >>> 4)) & 0x0f0f0f0f, 0x01010101) >>> 24; };
+    const words = f => { const w = [0, 0]; for (const m of anfTerms(f)) w[m >> 5] |= 1 << (m & 31); return w; };
+    const unit = loose.map(r => words(Array.from({length: N}, (_, i) => +(i === r))));
+    let [a, b] = words(Array.from(bits, (v, r) => free.has(r) ? 0 : v)), best = [a, b], count = ones(a) + ones(b);
+    const literals = (x, y) => { let s = 0; for (let m = 0; m < N; m++) if (((m < 32 ? x : y) >>> (m & 31)) & 1) s += popcount(m); return s; };
+    let least = literals(a, b);
+    for (let k = 1; k < 2 ** loose.length; k++) {    // Gray code: one cell changes at a time
+      const u = unit[31 - Math.clz32(k & -k)]; a ^= u[0]; b ^= u[1];
+      const c = ones(a) + ones(b); if (c > count) continue;
+      const l = literals(a, b); if (c < count || l < least) { best = [a, b]; count = c; least = l; }
+    }
+    return {terms: Array.from({length: N}, (_, m) => m).filter(m => (best[m >> 5] >>> (m & 31)) & 1), proven: true};
+  };
+  if (loose.length <= 14) return every();
+  const H = 2 ** 20, half = f => { let lo = 0, hi = 0; fixed.forEach((r, i) => { if (f(r)) i < 20 ? lo |= 1 << i : hi |= 1 << (i - 20); }); return [lo, hi]; };
+  const column = Array.from({length: N}, (_, m) => half(r => (m & ~r) === 0)), [wantLo, wantHi] = half(r => bits[r]);
+  if (layersOf.rows !== String(fixed)) Object.assign(layersOf, {rows: String(fixed), layers: [new Map([[0, {l: 0, m: -1, from: null}]])]});    // outputs often share their open rows
+  const {layers} = layersOf, chain = e => { const out = []; for (; e.from; e = e.from) out.push(e.m); return out; };
+  const layer = w => {
+    if (layers[w]) return layers[w];
+    const next = new Map(), last = layer(w - 1);
+    for (const [key, e] of last) for (let m = 0; m < N; m++) {
+      const to = ((key % H) ^ column[m][0]) + ((Math.floor(key / H)) ^ column[m][1]) * H, l = e.l + popcount(m), was = next.get(to);
+      if (was) { if (l < was.l) next.set(to, {l, m, from: e}); } else if (!layers.some(p => p.has(to))) next.set(to, {l, m, from: e});
+    }
+    return layers[w] = next;
+  };
+  for (let w = 0; w <= 8; w++) {
+    if (w === 7 && loose.length <= 24) return every();
+    const small = layer(w >> 1), large = layer(w - (w >> 1)); let best = null;
+    for (const [key, e] of small) { const o = large.get(((key % H) ^ wantLo) + (Math.floor(key / H) ^ wantHi) * H); if (o && (!best || e.l + o.l < best.l)) best = {l: e.l + o.l, terms: [...chain(e), ...chain(o)]}; }
+    if (best) return {terms: best.terms.sort((x, y) => x - y), proven: true};
+  }
+  return {terms: null, proven: false};
+}
+
 // The gates of one output. `bits` is the fit's answer at every row, `cells` what was asked for ('0', '1' or '?').
-// With free set, the '?' rows may come out either way, whichever makes the logic smaller.
+// With free set, the '?' rows may come out either way, whichever makes the logic smaller:
+// the smaller ANF if that is the form asked for, else the smaller DNF.
 export function extract(n, bits, cells, free, form = 'auto') {
   const rows = [...bits.keys()], loose = r => free && cells[r] === '?';
-  const on = rows.filter(r => bits[r] && !loose(r)), dc = rows.filter(loose);
-  const {terms: dnf, proven} = minimalCover(primeImplicants(n, on, dc), on);
+  const small = form === 'anf' && rows.some(loose) ? smallestAnf(n, bits, rows.filter(loose)) : null, settled = small?.terms && rows.map(r => evalAnf(small.terms, r));
+  const on = rows.filter(r => settled ? settled[r] : bits[r] && !loose(r)), dc = settled ? [] : rows.filter(loose);
+  const cover = minimalCover(primeImplicants(n, on, dc), on), dnf = cover.terms, proven = cover.proven && small?.proven !== false;
   const table = rows.map(r => evalDnf(dnf, r)), anf = anfTerms(table);
   if (rows.some(r => evalAnf(anf, r) !== table[r])) throw new Error('DNF and ANF disagree');    // cannot happen; never show gates if it does
   const known = rows.filter(r => cells[r] !== '?'), wrong = known.filter(r => table[r] !== +cells[r]);
