@@ -108,7 +108,7 @@ function show(note = '') {
   const {known, wrong, exact, outputs, plan, last} = result;
   verdict(exact ? 'EXACT' : known ? `${wrong} OF ${known} WRONG` : 'NOTHING SPECIFIED', exact ? 'exact' : 'wrong');
   $('why').textContent = why + note + (exact ? `All ${known} specified cells come out of the gates. ` : known ? `${wrong} of ${known} specified cells do not come out of the gates; they are outlined in the table. ${plan.degree < n() ? `Degree ${plan.degree} cannot fit them all.` : ''} ` : 'Set some cells to 0 or 1. ')
-    + (known && plan.outputs.some(o => o.sigma === 0) ? `The table leaves the ${plan.degree < n() ? `degree-${plan.degree} ` : ''}polynomial open (σ min = 0): other circuits fit it as well as this one. ` : '') + (outputs.some(o => !o.proven) ? 'The search for a smaller cover was cut short, so the DNF may not be minimal. ' : '');
+    + (known && plan.outputs.some(o => o.sigma === 0) ? `The table leaves the ${plan.degree < n() ? `degree-${plan.degree} ` : ''}polynomial open (σ min = 0): other circuits fit it as well as this one. ` : '') + (outputs.some(o => !o.proven) ? 'The search for smaller gates was cut short, so they may not be minimal. ' : '');
   const cells = S.truth.flatMap((c, i) => [...c].map((v, r) => [v, outputs[i].table[r]])).filter(([v]) => v !== '?'), good = cells.filter(([v, g]) => +v === g).length;
   $('truth').textContent = whole() ? 'Hide rows or flip bits to see what the fit makes of a partial or noisy table.' : `Against the original table: ${good} of ${cells.length} cells right.`;
   stale(false); paintGrid(); meters(plan, last); scope.settle(last.w[at.bit]); describe();

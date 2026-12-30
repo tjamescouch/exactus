@@ -4,6 +4,7 @@
 
 A check whose tool is missing is skipped and named; none is skipped in silence.
 """
+import itertools
 import json
 import os
 import pathlib
@@ -156,6 +157,34 @@ def test_command_line_export(tmp_path):
     assert done.returncode == 0 and "EXACT: all 6" in done.stdout, done.stderr
     assert "PASS: 8 rows, 6 specified cells" in simulate(tmp_path, (tmp_path / "rtl/vote.v").read_text(), (tmp_path / "rtl/vote_tb.v").read_text())
     assert subprocess.run(["node", str(ROOT / "tools" / "export_rtl.mjs"), "nothing"], cwd=tmp_path, capture_output=True).returncode == 2
+
+
+def anf_masks(f):
+    a = [int(v) for v in f]
+    for s in (1 << j for j in range(len(f).bit_length() - 1)):
+        a = [v ^ a[m ^ s] if m & s else v for m, v in enumerate(a)]
+    return [m for m, v in enumerate(a) if v]
+
+
+def test_free_cells_take_the_smallest_anf():
+    """Fewest terms, then fewest literals, against every completion of the table."""
+    size = {f: (len(a := anf_masks(f)), sum(m.bit_count() for m in a)) for n in (1, 2, 3, 4) for f in map("".join, itertools.product("01", repeat=2 ** n))}
+    best = lambda c: min(size["".join(f)] for f in itertools.product(*("01" if v == "?" else v for v in c)))
+    rng = random.Random(8)
+    tables = {n: ["".join(c) for c in itertools.product("01?", repeat=2 ** n)] for n in (1, 2, 3)}
+    tables[4] = ["".join(rng.choice("01??") for _ in range(16)) for _ in range(300)]
+    assert best("100?0000")[0] == 6
+    for n, got in node({str(n): {"op": "anf", "n": n, "cells": c} for n, c in tables.items()}).items():
+        for c, o in zip(tables[int(n)], got, strict=True):
+            assert (o["terms"], o["literals"]) == best(c) and o["proven"] and o["wrong"] == 0 and o["table"] == o["dnf"], (c, o)
+    # Six inputs, on both sides of where the search changes method: a sparse circuit bounds what the best can cost.
+    hard = []
+    for k in range(60):
+        terms, share = rng.sample(range(64), rng.randint(1, 5)), rng.choice((0.2, 0.4, 0.6, 0.9))
+        f = [sum(m & ~r == 0 for m in terms) % 2 for r in range(64)]
+        hard.append(("".join("?" if rng.random() < share else str(v) for v in f), (len(terms), sum(m.bit_count() for m in terms))))
+    for (c, bound), o in zip(hard, node({"x": {"op": "anf", "n": 6, "cells": [c for c, _ in hard]}})["x"], strict=True):
+        assert o["proven"] and (o["terms"], o["literals"]) <= bound and o["wrong"] == 0 and len(anf_masks(o["table"])) == o["terms"], (c, bound, o)
 
 
 # ---------- tables and links ----------
