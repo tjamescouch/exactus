@@ -28,7 +28,7 @@ export const ops = {
   // The ANF terms and literals of each output when its ? cells are free, from the table itself.
   anf: j => j.cells.map(c => { const o = extract(j.n, Uint8Array.from(c, v => +(v === '1')), c, true, 'anf'); return {terms: o.anf.length, literals: o.anf.reduce((s, m) => s + m.toString(2).replaceAll('0', '').length, 0), table: o.table.join(''), dnf: all(j.n).map(x => evalDnf(o.dnf, x)).join(''), wrong: o.wrong.length, proven: o.proven}; }),
   cover: j => { const c = minimalCover(primeImplicants(j.n, j.on, j.dc), j.on); return {count: c.terms.length, proven: c.proven, table: all(j.n).map(x => evalDnf(c.terms, x)).join('')}; },
-  read: j => { const t = readTable(j.text, j); return {inputs: t.inputs, outputs: t.outputs, cells: t.cells, again: readTable(writeTable(t)).cells, link: readHash(writeHash(t)).cells}; },
+  read: j => { const t = readTable(j.text, j); return {note: t.note, inputs: t.inputs, outputs: t.outputs, cells: t.cells, again: readTable(writeTable(t)).cells, link: readHash(writeHash(t)).cells}; },
   hash: j => readHash(j.hash),
   corrupt: j => corrupt(j.cells, j),
 };

@@ -254,6 +254,28 @@ def test_command_line_export(tmp_path):
     assert subprocess.run(["node", str(ROOT / "tools" / "export_rtl.mjs"), "nothing"], cwd=tmp_path, capture_output=True).returncode == 2
 
 
+def test_command_line_refusals_and_guesses(tmp_path):
+    def export(text, *more):
+        (tmp_path / "t.csv").write_text(text)
+        return subprocess.run(["node", str(ROOT / "tools" / "export_rtl.mjs"), "t.csv", *more], cwd=tmp_path, text=True, capture_output=True)
+    wide = "\n".join(" ".join(f"{r:07b}") + " | 1" for r in range(3))
+    for text, more, why in ((wide, (), "7 inputs"), ("0 0 1\n0 1\n", (), "row 2"), ("", (), "no table"), ("0 0 | 1\n0 0 | 1\n", (), "same inputs"), ("0 | 1\n", ("--nonsense",), "--nonsense")):
+        done = export(text, *more)
+        assert done.returncode == 2 and why in done.stderr and "    at " not in done.stderr and not list(tmp_path.glob("*.v")), (text, done)
+    mux = "0 0 0 0\n0 1 0 1\n1 0 1 1\n"
+    assert "read as 2 inputs and 2 outputs" in export(mux).stdout
+    assert "names were replaced" in export("a,wire,y\n0,0,0\n0,1,1\n1,0,1\n1,1,1\n").stdout
+    assert "outputs only, for rows 0, 1, 2" in export("00\n10\n10\n01\n").stdout
+    (tmp_path / "taken").write_text("mine")
+    (tmp_path / "sub" / "fa.v").mkdir(parents=True)
+    for out in ("taken", "sub"):    # a file where the folder should go, and a folder where the module should go
+        done = subprocess.run(["node", str(ROOT / "tools" / "export_rtl.mjs"), "fa", "-o", out], cwd=tmp_path, text=True, capture_output=True)
+        assert done.returncode == 2 and len(done.stderr.strip().split("\n")) == 1 and "    at " not in done.stderr, done
+    assert (tmp_path / "taken").read_text() == "mine"
+    marked = export("0 0 | 0\n0 1 | 1\n1 0 | 1\n1 1 | 1\n")
+    assert marked.returncode == 0 and "read as" not in marked.stdout and "replaced" not in marked.stdout
+
+
 # ---------- tables and links ----------
 def test_tables_can_be_read_in_each_format():
     csv = "a,b,y\n0,0,0\n0,1,1\n1,0,1\n1,1,?\n"
@@ -264,6 +286,13 @@ def test_tables_can_be_read_in_each_format():
         assert len(got["inputs"]) == 2 and len(got["outputs"]) == 1
     for bad in ("", "a,b,y\n0,2,1", "a,b,y\n0,0,1\n0,0,0\n0,1,1", "0 0 1\n0 1"):
         assert "error" in node({"x": {"op": "read", "text": bad, "n": 2, "m": 1}})["x"], bad
+    # 2, 4, 8, ... rows with no mark that no leading columns tell apart are outputs alone, whatever the grid's widths, and the note says so.
+    sums = {"op": "read", "text": "00\n10\n10\n01"}
+    for got in node({"narrow": {**sums, "n": 1, "m": 1}, "wide": {**sums, "n": 3, "m": 1}, "exporter": sums}).values():
+        assert got["cells"] == ["0110", "0001"] and "outputs only, for rows 0, 1, 2" in got["note"]
+    line = node({"x": {**sums, "text": "00 10 10 01"}})["x"]
+    assert line["cells"] == ["00101001"] and "outputs only" in line["note"]
+    assert "same inputs" in node({"x": {**sums, "text": "0 0\n1 0\n1 0"}})["x"]["error"] and "same inputs" in node({"x": {**sums, "text": "0 | 0\n1 | 0\n1 | 0\n0 | 1"}})["x"]["error"]
 
 
 def test_masking_and_noise_are_repeatable():
