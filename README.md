@@ -51,8 +51,8 @@ The arithmetic is stated once, in `sel/exactus.sel`; [sel2metal](https://github.
 python3 -m pytest tests/test_workbench.py -ra -s
 ```
 
-- **Logic:** 14 presets in three forms and 120 random tables (1–6 inputs, up to 90% `?`) match on every specified cell. Up to 4 inputs, 150 DNF covers have as few terms as `qm_minimize.py` finds.
-- **Verilog:** every one of those circuits passes its testbench in `iverilog -g2005 -Wall` with no warnings. Each single wrong cell in one 3‑input table makes the testbench fail, and an open one does not. `yosys` finds no latches in four of the circuits.
+- **Logic:** 14 presets in three forms and 120 random tables (1–6 inputs, up to 90% `?`) match on every specified cell. DNF covers have as few terms as `qm_minimize.py` finds for every table of 1–3 inputs and every complete table of 4.
+- **Verilog:** every one of those circuits passes its testbench in `iverilog -g2005 -Wall` with no warnings. Each single wrong cell, in every one of them, makes the testbench fail, and an open one does not. `yosys` finds no latches in any.
 - **Solvers:** the existing solver in `mc_network_metal.mm`, the generated C++, Metal and JavaScript kernels, and WebGPU agree within 1e‑5 on every weight and prediction. WebGPU was run on an Apple GPU and on Chrome's software adapter. The gradients match finite differences of the loss.
 - **Page:** driven in headless Chrome with WebGPU, without it, and with WebGPU made to fail during a fit.
 
