@@ -21,8 +21,8 @@ if (problem) fail(problem);
 const plan = makePlan({n: spec.inputs.length, m: spec.outputs.length, cells: spec.cells});
 const logic = recover(plan, await solve(plan), {free: opt.free ?? table.free ?? false, form: opt.form});
 if (table.note) console.log(table.note.trim());
-mkdirSync(opt.out, {recursive: true});
-for (const [file, text] of [[`${spec.name}.v`, emitVerilogModule(spec, logic)], [`${spec.name}_tb.v`, emitVerilogTestbench(spec, spec)]]) { writeFileSync(join(opt.out, file), text); console.log(join(opt.out, file)); }
+or(() => mkdirSync(opt.out, {recursive: true}));
+for (const [file, text] of [[`${spec.name}.v`, emitVerilogModule(spec, logic)], [`${spec.name}_tb.v`, emitVerilogTestbench(spec, spec)]]) { or(() => writeFileSync(join(opt.out, file), text)); console.log(join(opt.out, file)); }
 logic.outputs.forEach((o, i) => console.log(`${spec.outputs[i]} = ${o.use === 'anf' ? anfText(o.anf, spec.inputs) : dnfText(o.dnf, spec.inputs)}`));
 console.log(logic.exact ? `EXACT: all ${logic.known} specified cells match` : `NOT EXACT: ${logic.wrong} of ${logic.known} specified cells do not match`);
 process.exit(logic.exact ? 0 : 1);

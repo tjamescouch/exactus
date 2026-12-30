@@ -21,7 +21,7 @@ export const ops = {
     try { await run.begin({lr: [lr]}, [target]); const {w, yhat} = await run.step({first: 0, last: masks.length}, epochs, tau); return {w: [...w[0]], yhat: [...yhat[0]]}; } finally { run.close(); }
   },
   cover: j => { const c = minimalCover(primeImplicants(j.n, j.on, j.dc), j.on); return {count: c.terms.length, proven: c.proven, table: all(j.n).map(x => evalDnf(c.terms, x)).join('')}; },
-  read: j => { const t = readTable(j.text, j); return {inputs: t.inputs, outputs: t.outputs, cells: t.cells, again: readTable(writeTable(t)).cells, link: readHash(writeHash(t)).cells}; },
+  read: j => { const t = readTable(j.text, j); return {note: t.note, inputs: t.inputs, outputs: t.outputs, cells: t.cells, again: readTable(writeTable(t)).cells, link: readHash(writeHash(t)).cells}; },
   hash: j => readHash(j.hash),
   corrupt: j => corrupt(j.cells, j),
 };

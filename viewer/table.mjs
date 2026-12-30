@@ -62,8 +62,7 @@ export function readTable(text, now = {}) {
   const guessed = n === undefined;
   if (guessed) n = Array.from({length: wide - 1}, (_, i) => i + 1).find(k => 2 ** k >= cells.length && distinct(k));
   let index = r => parseInt(cells[r].slice(0, n).join(''), 2), outs = n;
-  const twice = now.n + now.m === wide && cells.every(r => !r.slice(0, now.n).includes('?'));    // at the grid's widths, and no other width tells the rows apart
-  if (n === undefined && !twice && Number.isInteger(Math.log2(cells.length)) && cells.length > 1) { n = Math.log2(cells.length); index = r => r; outs = 0; }    // outputs alone
+  if (n === undefined && Number.isInteger(Math.log2(cells.length)) && cells.length > 1) { n = Math.log2(cells.length); index = r => r; outs = 0; }    // outputs alone
   if (!n) fail('two rows have the same inputs, or the inputs are not all 0 or 1');
   if (outs && !distinct(n)) fail('two rows have the same inputs, or the inputs are not all 0 or 1');
   const m = wide - outs;
