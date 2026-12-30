@@ -11,6 +11,7 @@ recovers minimal logic gates and synthesizable verilog rtl from partial or noisy
 ## behaviors
 
 - [truth-table-to-rtl](behaviors/truth-table-to-rtl.md) - recovers verified boolean formulas and synthesizable verilog rtl with self-checking testbenches from partial or noisy truth tables
+- [one-circuit-or-many](behaviors/one-circuit-or-many.md) - says when a partial truth table fixes one circuit, when several fit it equally well, and how the workbench shows the difference
 - [differential-verification](behaviors/differential-verification.md) - holds `.sel`-lowered webgpu and javascript weights, extracted logic, and `iverilog` rtl simulation bit-exact against python and metal reference solvers
 
 ## constraints
