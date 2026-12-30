@@ -33,7 +33,7 @@ python3 -m http.server 8000 --directory viewer    # then open http://localhost:8
 ```
 
 - **Table.** Up to 6 inputs and 8 outputs. Click a cell or press Space to change it, arrow keys move, `0` `1` `?` set it. Paste CSV, Markdown or bare digits. The two sliders hide rows and flip bits, repeatably for one seed.
-- **EXACT** appears only if every cell set to `0` or `1` comes out of the *extracted gates*. Cells that do not are outlined and counted. If σ_min is 0, the page says that other circuits fit the same table.
+- **EXACT** appears only if every cell set to `0` or `1` comes out of the *extracted gates* and no output is left without one. Cells that do not are outlined and counted. The verdict goes on to say whether the gates are the only circuit that matches, the only one of the degree you allow, or one of several. If σ_min is 0, the page says that other circuits fit the same table.
 - **Output.** DNF and ANF for each output, a schematic, Verilog, a testbench, and a link that opens both files in [owaveform](https://github.com/tjamescouch/owaveform). The table itself travels in the page's own link.
 
 The same thing without a browser:

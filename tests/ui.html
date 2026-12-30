@@ -29,6 +29,10 @@ try {
   key(cell(1, 0), '?'); await idle(); r.open = seen(); key(cell(1, 0), '1'); key(cell(2, 0), '1'); await idle(); r.keys = seen();
   cell(3, 0).click(); cell(3, 0).click(); await idle(); r.clicks = seen();    // 1, ?, 0: the first click's fit is overtaken
   await set('preset', 'xor2'); await set('degree', '1'); r.wrong = seen(); await set('degree', ''); r.right = seen();
+  await set('preset', 'mux3'); await set('degree', '2'); key(cell(4, 0), '?'); await idle(); r.fixed = seen();    // x0 x1 x2 are b a s
+  await set('preset', 'maj3'); await set('degree', '2'); [...'??100000'].forEach((v, row) => key(cell(row, 0), v)); await idle(); r.higher = seen();
+  await set('preset', 'maj3'); await set('degree', '1'); key(cell(3, 0), '?'); await idle(); r.loose = seen();
+  await set('preset', 'ha'); for (const row of [0, 1, 2, 3]) key(cell(row, 1), '?'); await idle(); r.half = seen(); await set('preset', 'xor2');
   r.tabs = {}; for (const t of ['schematic', 'verilog', 'testbench', 'logic']) { $('#tab-' + t).click(); r.tabs[t] = [$('#tab-' + t).getAttribute('aria-selected'), $('#view-' + t).hidden, all('[role=tabpanel]:not([hidden])').length]; }
   await set('form', 'dnf'); $('#tab-schematic').click(); cell(1, 0).focus(); const gates = all('.gate'); r.schematic = {kinds: gates.map(g => g.dataset.gate).sort().join(' '), on: $('[data-port=y]').textContent}; gates.at(-1).focus(); r.gate = $('#gatebar').textContent;
   await set('preset', 'fa'); await set('p', '50', 'input'); await set('eps', '10', 'input'); r.masked = seen(); r.truth = $('#truth').textContent; r.link = page.contentWindow.location.hash;

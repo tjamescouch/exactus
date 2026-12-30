@@ -42,6 +42,6 @@ depends on:
 
 - the binary Mobius `ANF` transform is an exact involution over `GF(2)^{2^n}`: evaluating the extracted `ANF` modulo `2` reproduces every bit of the completed binary table
 - `DNF` minimization covers `100%` of `on_set` minterms and `0%` of `off_set` minterms, never selecting prime implicants that cover only `dc_set`
-- recovery is marked `EXACT` if and only if every output has at least one specified cell and `100%` of specified (`'0'` and `'1'`) cells match the extracted gate formula (`wrong == 0`). an output with no specified cell withholds `EXACT` from the whole table, and the page says that the output is unspecified [not-implemented: one specified cell anywhere in the table is enough today]
+- recovery is marked `EXACT` if and only if every output has at least one specified cell and `100%` of specified (`'0'` and `'1'`) cells match the extracted gate formula (`wrong == 0`). an output with no specified cell withholds `EXACT` from the whole table, and the page says that the output is unspecified
 - without a degree cap, the gates match every specified cell of every table within the size limits, open or noisy, under either rule for `'?'` cells: confirmed for every table of `1..3` inputs and every complete table of `4`, and by random sample up to `6`. under a cap there is no such guarantee
 - emitted Verilog modules compile cleanly with zero warnings under `iverilog -g2005 -Wall` and synthesize with zero inferred latches

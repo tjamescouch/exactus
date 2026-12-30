@@ -4,6 +4,7 @@
 
 A check whose tool is missing is skipped and named; none is skipped in silence.
 """
+import itertools
 import json
 import os
 import pathlib
@@ -67,7 +68,7 @@ def test_recovered_logic_matches_every_specified_cell():
     for name, job in tables().items():
         got, want = recovered()[name], specified(job["cells"])
         assert "error" not in got, (name, got)
-        assert got["known"] == len(want) and got["wrong"] == 0 and got["exact"] == bool(want), name
+        assert got["known"] == len(want) and got["wrong"] == 0 and got["exact"] == exact(job["cells"], 0), name
         for form in ("tables", "dnf", "anf"):
             assert all(got[form][i][r] == v for i, r, v in want), (name, form)
 
@@ -98,6 +99,66 @@ def test_a_degree_that_is_too_low_is_not_called_exact():
     got = node({"a": xor, "empty": {**xor, "cells": ["????"]}})
     assert not got["a"]["exact"] and got["a"]["wrong"] > 0 and "WARNING" in got["a"]["v"]
     assert not got["empty"]["exact"] and got["empty"]["known"] == 0
+
+
+def exact(cells, wrong):
+    return wrong == 0 and all(set(c) != {"?"} for c in cells)
+
+
+def test_an_output_with_nothing_specified_withholds_exact():
+    got = node({"a": {"op": "recover", "n": 1, "m": 3, "cells": ["01", "??", "??"]}, "b": {"op": "recover", "n": 1, "m": 2, "cells": ["01", "?1"]}})
+    assert not got["a"]["exact"] and got["a"]["wrong"] == 0 and got["a"]["unspecified"] == [1, 2] and got["a"]["fits"] is None
+    assert got["b"]["exact"] and got["b"]["unspecified"] == []
+
+
+def walsh_degree(f):
+    n = len(f).bit_length() - 1
+    return max((m.bit_count() for m in range(2 ** n) if sum((1 if v == "1" else -1) * (-1) ** (m & ~r).bit_count() for r, v in enumerate(f))), default=0)
+
+
+def test_every_partial_three_input_table_at_every_cap_against_brute_force():
+    """owl/behaviors/one-circuit-or-many.md: how many circuits match, what sigma_min says of them, and what the verdict calls the gates."""
+    tables = ["".join(c) for c in itertools.product("01?", repeat=8)]
+    circuits = {f: walsh_degree(f) for f in ("".join(c) for c in itertools.product("01", repeat=8))}
+    match = {}
+    for t in tables:
+        spots = [r for r, v in enumerate(t) if v == "?"]
+        match[t] = ["".join(dict(zip(spots, fill)).get(r, v) for r, v in enumerate(t)) for fill in itertools.product("01", repeat=len(spots))]
+    for cap in range(4):
+        jobs = {str(k): {"op": "circuits", "n": 3, "m": 8, "degree": cap, "cells": tables[k:k + 8] + ["0" * 8] * (8 - len(tables[k:k + 8]))} for k in range(0, len(tables), 8)}
+        for k, got in node(jobs).items():
+            for i, t in enumerate(tables[int(k):int(k) + 8]):
+                all_, low, o = match[t], [f for f in match[t] if circuits[f] <= cap], got[i]
+                gates, where = o["table"], (t, cap, o)
+                assert 2 ** o["open"] == len(all_) and o["low"] == min(len(low), 2), where
+                if o["sigma"] > 0:
+                    assert len(low) <= 1, where
+                    if low:
+                        assert gates == low[0], where
+                right = gates in all_
+                assert o["fits"] == (None if not right or t == "?" * 8 else "only" if len(all_) == 1 else "degree" if low == [gates] else "several"), where
+
+
+def test_a_table_that_fixes_one_circuit_gets_it_whatever_the_fit_left_undecided():
+    """Six inputs, degree 2: the fit ends a hair on the wrong side of zero at one open cell of the first table."""
+    want = "0011001111111111001100111111111100000000110011000000000011001100"
+    jobs = {"seen": {"cells": ["00??00?????1?1??????0????????1???????00?1?0??10?0000??0?11????0?"]}}
+    rng, truth = random.Random(21), {"seen": [want]}
+    small = [f for f in ("".join(c) for c in itertools.product("01", repeat=16)) if walsh_degree(f) <= 2]
+    for k in range(150):
+        fs = []
+        for _ in range(8):
+            f, pick = rng.choice(small), rng.sample(range(6), 4)
+            fs.append("".join(f[sum((r >> j & 1) << i for i, j in enumerate(pick))] for r in range(64)))
+        kept = set(rng.sample(range(64), rng.randint(22, 40)))
+        jobs[str(k)], truth[str(k)] = {"cells": ["".join(v if r in kept else "?" for r, v in enumerate(f)) for f in fs]}, fs
+    fixed = 0
+    for k, got in node({k: {**j, "op": "circuits", "n": 6, "m": len(j["cells"]), "degree": 2} for k, j in jobs.items()}).items():
+        for o, f in zip(got, truth[k], strict=True):
+            if o["sigma"] > 0:
+                fixed += 1
+                assert o["table"] == f and o["fits"] == "degree", (k, o, f)
+    assert fixed > 300
 
 
 def test_sigma_min_is_numpys():
@@ -153,7 +214,10 @@ def test_yosys_finds_only_combinational_logic(tmp_path):
 def test_command_line_export(tmp_path):
     (tmp_path / "vote.csv").write_text("a,b,c,y\n0,0,0,0\n0,1,1,1\n1,0,1,1\n1,1,0,1\n1,0,0,0\n0,1,0,0\n")
     done = subprocess.run(["node", str(ROOT / "tools" / "export_rtl.mjs"), "vote.csv", "-o", "rtl"], cwd=tmp_path, text=True, capture_output=True)
-    assert done.returncode == 0 and "EXACT: all 6" in done.stdout, done.stderr
+    assert done.returncode == 0 and "EXACT · ONE OF SEVERAL\nAll 6 specified cells" in done.stdout, done.stderr
+    (tmp_path / "half.csv").write_text("a,y,z\n0,0,?\n1,1,?\n")
+    half = subprocess.run(["node", str(ROOT / "tools" / "export_rtl.mjs"), "half.csv", "-o", "rtl"], cwd=tmp_path, text=True, capture_output=True)
+    assert half.returncode == 1 and "NOT EXACT: z UNSPECIFIED" in half.stdout and (tmp_path / "rtl/half.v").exists(), half
     assert "PASS: 8 rows, 6 specified cells" in simulate(tmp_path, (tmp_path / "rtl/vote.v").read_text(), (tmp_path / "rtl/vote_tb.v").read_text())
     assert subprocess.run(["node", str(ROOT / "tools" / "export_rtl.mjs"), "nothing"], cwd=tmp_path, capture_output=True).returncode == 2
 
@@ -301,22 +365,27 @@ def test_the_page(no_gpu):
         assert r["backend"] == "JS CPU (no WebGPU)"
     print("page ran on", r["backend"])
     start = r["start"]
-    assert start["verdict"] == "EXACT" and start["sigma"] == "0.00" and "other circuits" in start["why"] and r["ink"] > 100 and "weights are not zero" in r["scope"]
+    assert start["verdict"] == "EXACT · ONE OF SEVERAL" and start["state"] == "several" and "a 64" not in start["why"] and "64 for each output" in start["why"] and start["sigma"] == "0.00" and "other circuits" in start["why"] and r["ink"] > 100 and "weights are not zero" in r["scope"]
     assert start["marks"][:10] == ["✓"] * 10 and start["marks"][10:] == ["open"] * 6
     assert r["grid"]["role"] == "grid" and r["grid"]["cells"] == 112 and r["grid"]["stops"] == 1 and r["grid"]["label"].startswith("a, row 12: not specified, the logic gives")
-    assert r["and2"]["verdict"] == "EXACT" and "a·b" in r["and2"]["equations"].replace("x1·x0", "a·b") and r["focus"] == "1"
+    assert r["and2"]["verdict"] == "EXACT · THE ONLY CIRCUIT" and "a·b" in r["and2"]["equations"].replace("x1·x0", "a·b") and r["focus"] == "1"
     assert r["dimmed"][0] == "FITTING" and r["dimmed"][1] > 0 and r["dimmed"][2] and not r["dimmed"][3]
-    assert [r[k]["cells"] for k in ("or", "open", "keys", "clicks")] == ["0101", "0?01", "0111", "0110"] and all(r[k]["verdict"] == "EXACT" for k in ("or", "open", "keys", "clicks"))
+    assert [r[k]["cells"] for k in ("or", "open", "keys", "clicks")] == ["0101", "0?01", "0111", "0110"] and [r[k]["verdict"] for k in ("or", "open", "keys", "clicks")] == ["EXACT · " + v for v in ("THE ONLY CIRCUIT", "ONE OF SEVERAL", "THE ONLY CIRCUIT", "THE ONLY CIRCUIT")]
     assert "^" in r["clicks"]["v"] or "~" in r["clicks"]["v"]    # the circuit on show is the last table's, not an earlier one's
-    assert re.fullmatch(r"\d OF 4 WRONG", r["wrong"]["verdict"]) and r["wrong"]["bad"] > 0 and r["wrong"]["state"] == "wrong" and "WARNING" in r["wrong"]["v"] and r["right"]["verdict"] == "EXACT" and r["right"]["bad"] == 0
+    assert re.fullmatch(r"\d OF 4 WRONG", r["wrong"]["verdict"]) and r["wrong"]["bad"] > 0 and r["wrong"]["state"] == "wrong" and "WARNING" in r["wrong"]["v"] and r["right"]["verdict"] == "EXACT · THE ONLY CIRCUIT" and r["right"]["bad"] == 0
+    assert "cannot" not in r["wrong"]["why"] and "a higher degree may do better" in r["wrong"]["why"]
+    assert r["fixed"]["verdict"] == "EXACT · THE ONLY ONE OF DEGREE ≤ 2" and r["fixed"]["state"] == "degree" and "the only one of degree 2 or less for y" in r["fixed"]["why"]
+    assert r["higher"]["cells"] == "??100000" and r["higher"]["sigma"] == "0.00" and r["higher"]["verdict"] == "EXACT · THE ONLY ONE OF DEGREE ≤ 2" and "other circuits, all of higher degree, fit it as well" in r["higher"]["why"] and "circuits fit it" not in r["higher"]["why"]
+    assert r["loose"]["verdict"] == "EXACT · ONE OF SEVERAL" and "match the specified cells: 2." in r["loose"]["why"] and "No circuit of degree 1 or less matches y" in r["loose"]["why"]
+    assert r["half"]["verdict"] == "carry UNSPECIFIED" and r["half"]["state"] == "wrong" and "carry has no specified cell" in r["half"]["why"]
     assert all(t == ["true", False, 1] for t in r["tabs"].values())
     assert r["schematic"] == {"kinds": "AND AND INV INV OR", "on": "y = 1"} and r["gate"]
     assert "?" in r["masked"]["cells"] and "cells right" in r["truth"] and (r["linked"]["cells"], r["linked"]["v"]) == (r["masked"]["cells"], r["masked"]["v"])
-    assert r["pasted"]["cells"] == "0?1??1??" and r["pasted"]["verdict"] == "EXACT" and r["guessed"]["cells"] == "000111??" and "read as 2 inputs and 2 outputs" in r["guessed"]["why"]
+    assert r["pasted"]["cells"] == "0?1??1??" and r["pasted"]["verdict"] == "EXACT · ONE OF SEVERAL" and r["guessed"]["cells"] == "000111??" and "read as 2 inputs and 2 outputs" in r["guessed"]["why"]
     assert r["refused"][0] and r["refused"][1] and r["badName"] and "module picker" in r["named"]["v"] and "output wire q" in r["named"]["v"]
-    assert r["empty"]["verdict"] == "NOTHING SPECIFIED" and r["badLink"]["verdict"] == "EXACT" and "preset" in r["badLink"]["why"]
+    assert r["empty"]["verdict"] == "NOTHING SPECIFIED" and r["badLink"]["verdict"].startswith("EXACT · ") and "preset" in r["badLink"]["why"]
     if "killed" in r:
-        assert r["killed"]["verdict"] == "EXACT" and r["killed"]["backend"] == "cpu" and "WebGPU stopped" in r["killed"]["why"]
+        assert r["killed"]["verdict"] == "EXACT · THE ONLY CIRCUIT" and r["killed"]["backend"] == "cpu" and "WebGPU stopped" in r["killed"]["why"]
 
 
 def test_the_page_asks_no_other_server_for_anything():

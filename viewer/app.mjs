@@ -1,6 +1,6 @@
 // The workbench: the grid on the left is the only state that matters; everything on the right is computed from it.
 import {anfText, dnfText} from './logic.mjs';
-import {LIMITS, cpuBackend, fit, makePlan, recover, solve} from './solver.mjs';
+import {LIMITS, cpuBackend, fit, makePlan, recover, solve, verdict as judge} from './solver.mjs';
 import {PRESETS, corrupt, openIn, preset, readHash, readTable, writeHash, writeTable} from './table.mjs';
 import {emitVerilogModule, emitVerilogTestbench, nameProblem} from './verilog.mjs';
 import {Scope, monomialName} from './scope.mjs';
@@ -105,10 +105,11 @@ function meters(plan, s) {
 const verdict = (text, state) => { if ($('verdict').textContent !== text) $('verdict').textContent = text; $('verdict').dataset.state = state; };
 
 function show(note = '') {
-  const {known, wrong, exact, outputs, plan, last} = result;
-  verdict(exact ? 'EXACT' : known ? `${wrong} OF ${known} WRONG` : 'NOTHING SPECIFIED', exact ? 'exact' : 'wrong');
-  $('why').textContent = why + note + (exact ? `All ${known} specified cells come out of the gates. ` : known ? `${wrong} of ${known} specified cells do not come out of the gates; they are outlined in the table. ${plan.degree < n() ? `Degree ${plan.degree} cannot fit them all.` : ''} ` : 'Set some cells to 0 or 1. ')
-    + (known && plan.outputs.some(o => o.sigma === 0) ? `The table leaves the ${plan.degree < n() ? `degree-${plan.degree} ` : ''}polynomial open (σ min = 0): other circuits fit it as well as this one. ` : '') + (outputs.some(o => !o.proven) ? 'The search for a smaller cover was cut short, so the DNF may not be minimal. ' : '');
+  const {known, exact, fits, outputs, plan, last} = result, said = judge(result, plan, S.outputs);
+  verdict(said.title, exact ? fits : 'wrong');
+  const open = outputs.filter((_, i) => plan.outputs[i].sigma === 0), higher = open.every(o => o.fits === 'degree');    // of the outputs whose polynomial is open
+  $('why').textContent = why + note + said.text + ' '
+    + (known && open.length ? `The table leaves the ${plan.degree < n() ? `degree-${plan.degree} ` : ''}polynomial open (σ min = 0): other circuits${higher ? ', all of higher degree,' : ''} fit it as well as this one. ` : '') + (outputs.some(o => !o.proven) ? 'The search for a smaller cover was cut short, so the DNF may not be minimal. ' : '');
   const cells = S.truth.flatMap((c, i) => [...c].map((v, r) => [v, outputs[i].table[r]])).filter(([v]) => v !== '?'), good = cells.filter(([v, g]) => +v === g).length;
   $('truth').textContent = whole() ? 'Hide rows or flip bits to see what the fit makes of a partial or noisy table.' : `Against the original table: ${good} of ${cells.length} cells right.`;
   stale(false); paintGrid(); meters(plan, last); scope.settle(last.w[at.bit]); describe();
