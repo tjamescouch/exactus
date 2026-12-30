@@ -20,8 +20,8 @@ zero-backend static browser workbench (`viewer/index.html`) for painting partial
   3. the fewest leading columns that tell every row apart
   4. outputs alone for rows `0, 1, 2, ...`, if the number of rows is a power of two
 - refuse a pasted table by name, leaving the grid as it was: more than `6` inputs or `8` outputs, rows of unequal length, a cell below the first row that is not `0`, `1` or an open mark (`?`, `x`, `*`, `-`), or an input combination given twice, even with equal outputs [partial: without a mark, `2`, `4`, `8`, ... such rows are read by rule 4 instead of refused]
-- work out the gates in a worker, so that the page goes on answering while a search takes seconds; a newer table stops the search for an older one
 - report `sigma_min` conditioning alongside per-cell mismatch outlines and explicit non-uniqueness notices whenever `sigma_min == 0`
+- work out the gates in a worker, so that the page goes on answering while a search takes seconds; a newer table stops the search for an older one
 - render an inspectable combinational gate schematic (`INV`, `AND`, `OR`, `XOR`) alongside downloadable `.v` and `_tb.v` files, shareable URL hash state, and a one-click link opening both module and testbench in `owaveform` [partial: direct outbound link targets owaveform only because ologic has no published web URL contract yet]
 
 ## interfaces
