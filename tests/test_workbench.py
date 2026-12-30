@@ -158,6 +158,21 @@ def test_command_line_export(tmp_path):
     assert subprocess.run(["node", str(ROOT / "tools" / "export_rtl.mjs"), "nothing"], cwd=tmp_path, capture_output=True).returncode == 2
 
 
+def test_command_line_refusals_and_guesses(tmp_path):
+    def export(text, *more):
+        (tmp_path / "t.csv").write_text(text)
+        return subprocess.run(["node", str(ROOT / "tools" / "export_rtl.mjs"), "t.csv", *more], cwd=tmp_path, text=True, capture_output=True)
+    wide = "\n".join(" ".join(f"{r:07b}") + " | 1" for r in range(3))
+    for text, more, why in ((wide, (), "7 inputs"), ("0 0 1\n0 1\n", (), "row 2"), ("", (), "no table"), ("0 0 | 1\n0 0 | 1\n", (), "same inputs"), ("0 | 1\n", ("--nonsense",), "--nonsense")):
+        done = export(text, *more)
+        assert done.returncode == 2 and why in done.stderr and "    at " not in done.stderr and not list(tmp_path.glob("*.v")), (text, done)
+    mux = "0 0 0 0\n0 1 0 1\n1 0 1 1\n"
+    assert "read as 2 inputs and 2 outputs" in export(mux).stdout
+    assert "names were replaced" in export("a,wire,y\n0,0,0\n0,1,1\n1,0,1\n1,1,1\n").stdout
+    marked = export("0 0 | 0\n0 1 | 1\n1 0 | 1\n1 1 | 1\n")
+    assert marked.returncode == 0 and "read as" not in marked.stdout and "replaced" not in marked.stdout
+
+
 # ---------- tables and links ----------
 def test_tables_can_be_read_in_each_format():
     csv = "a,b,y\n0,0,0\n0,1,1\n1,0,1\n1,1,?\n"
@@ -168,6 +183,9 @@ def test_tables_can_be_read_in_each_format():
         assert len(got["inputs"]) == 2 and len(got["outputs"]) == 1
     for bad in ("", "a,b,y\n0,2,1", "a,b,y\n0,0,1\n0,0,0\n0,1,1", "0 0 1\n0 1"):
         assert "error" in node({"x": {"op": "read", "text": bad, "n": 2, "m": 1}})["x"], bad
+    twice = "0 0 1\n0 1 0\n0 1 0\n1 1 1"    # four rows, but not outputs alone: the grid has these widths
+    assert "same inputs" in node({"x": {"op": "read", "text": twice, "n": 2, "m": 1}})["x"]["error"]
+    assert node({"x": {"op": "read", "text": "0 0\n1 0\n1 0\n0 1", "n": 3, "m": 1}})["x"]["cells"] == ["0110", "0001"]    # a half adder's outputs
 
 
 def test_masking_and_noise_are_repeatable():
