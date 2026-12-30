@@ -12,7 +12,7 @@ here a circuit is the Boolean function of one output, however its gates are draw
 4. when `sigma_min > 0` and a circuit of degree `<= K` matches, the recovered gates are that circuit, open cells included [partial: holds for every partial 3-input table and in random samples of `4` and `5` inputs, but `3` of `2096` random 6-input trials at degree `2` got an open cell wrong and were still `EXACT`].
 5. otherwise the value of an open cell is a guess. at full degree, `mux3` with one row open comes back as `mux3` for `4` of the `8` rows.
 6. the page shows the value the gates give inside each `'?'` cell and marks a row with nothing specified `open`. it shows `sigma_min` and the rank, as `7 of 8` monomials, for the selected output, and says that other circuits fit as well when `sigma_min` is `0` for any output.
-7. the page says how many circuits match each output, and whether the gates are the only one, the only one of degree `<= K`, or one of several [not-implemented: `EXACT` and the sentence under it are the same for the first and third examples below]. [unclear: should the verdict itself tell these apart, or only the text under it?]
+7. the verdict itself says whether the gates are the only circuit, the only one of degree `<= K`, or one of several, and the text under it explains, with the number of circuits that match each output [not-implemented: the verdict is `EXACT` in all three cases, and the text under it is the same for the first and third examples below].
 
 ## examples
 
