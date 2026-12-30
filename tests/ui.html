@@ -30,6 +30,7 @@ try {
   cell(3, 0).click(); cell(3, 0).click(); await idle(); r.clicks = seen();    // 1, ?, 0: the first click's fit is overtaken
   await set('preset', 'xor2'); await set('degree', '1'); r.wrong = seen(); await set('degree', ''); r.right = seen();
   await set('preset', 'mux3'); await set('degree', '2'); key(cell(4, 0), '?'); await idle(); r.fixed = seen();    // x0 x1 x2 are b a s
+  await set('preset', 'maj3'); await set('degree', '2'); [...'??100000'].forEach((v, row) => key(cell(row, 0), v)); await idle(); r.higher = seen();
   await set('preset', 'maj3'); await set('degree', '1'); key(cell(3, 0), '?'); await idle(); r.loose = seen();
   await set('preset', 'ha'); for (const row of [0, 1, 2, 3]) key(cell(row, 1), '?'); await idle(); r.half = seen(); await set('preset', 'xor2');
   r.tabs = {}; for (const t of ['schematic', 'verilog', 'testbench', 'logic']) { $('#tab-' + t).click(); r.tabs[t] = [$('#tab-' + t).getAttribute('aria-selected'), $('#view-' + t).hidden, all('[role=tabpanel]:not([hidden])').length]; }
