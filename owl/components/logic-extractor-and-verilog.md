@@ -14,11 +14,17 @@ extracts exact boolean formulas from fitted polynomial models, verifies truth-ta
 
 ## capabilities
 
-- sweep candidate midpoint thresholds across sorted polynomial logits to maximize Boolean classification accuracy on specified rows
-- compute minimal sum-of-products (`DNF`) covers over `on_set` and optional `dc_set` don't-care minterms (matching `qm_minimize.py` term counts across exhaustive `1..4`-input tests and reporting explicitly if cover search hits its step budget on larger tables)
+- sweep candidate midpoint thresholds across sorted polynomial logits to maximize Boolean classification accuracy on specified rows. the threshold is `0` (the sign) unless another gets strictly more specified rows right, and a prediction at the threshold is `0`
+- compute minimal sum-of-products (`DNF`) covers over `on_set` and optional `dc_set` don't-care minterms: the fewest terms, and among those the fewest literals. term counts match `qm_minimize.py` across exhaustive `1..4`-input tests [partial: the suite compares `150` random tables, not every one]. a search that passes `200000` steps stops, and the page says the cover may not be minimal
 - compute exact `ANF` (`XOR`-sum of positive products) over `GF(2)` from any completed `2^n` binary truth table via the in-place binary Mobius transform
+- choose free `'?'` cells for the smallest `ANF` when `ANF` gates are asked for [not-implemented: they are chosen for the `DNF`, so `100?0000` (row `0` first) gets `8` `ANF` terms where `6` suffice]
+- build each output from the form asked for, or in `auto` from the smaller of the two; a tie takes `DNF`
 - evaluate `14` built-in single- and multi-output circuit presets (including `AND2`, `OR2`, `NAND2`, `NOR2`, `XOR2`, `XNOR2`, `MAJ3`, `MUX3`, `PAR3`, `HA`, `FA`, `RA2`, 2-bit ALU, and 4-bit BCD seven-segment `a..g`) across both browser and CLI (`tools/export_rtl.mjs`, `bench_logic.py`)
 - emit latch-free combinational IEEE 1364-2005 Verilog RTL (including explicit warning comments when recovered logic has non-zero mismatches on specified cells) paired with a self-checking `_tb.v` testbench that asserts every specified `'0'` and `'1'` cell while leaving `'?'` cells unconstrained
+- check the module in that testbench against the table, never against the gates: it applies all `2^n` inputs in order, counts an `x` or `z` in a specified cell as wrong, prints each failing row, and ends with `PASS: N rows, K specified cells` or `FAILED: F of N rows`. that line is the verdict: `vvp` exits `0` either way, and a table with nothing specified passes with `K = 0`
+- refuse a module or port name that is not a plain Verilog identifier, is a keyword of Verilog or SystemVerilog, or is used twice. outputs or inputs named `x0`, `x1`, ... in order become one port, `x[k:0]`
+- report from `tools/export_rtl.mjs` by exit code: `0` for `EXACT`, `1` for not `EXACT` (both files are still written), `2` for a request it refuses [partial: a table it cannot read, such as one with `7` inputs, ends in a stack trace and exits `1`]
+- say in `tools/export_rtl.mjs` when it guessed the number of inputs or replaced a refused name, as the page does [not-implemented: it does both silently, so three rows of a 3-input mux with no `|` are exported as a 2-input, 2-output circuit and called `EXACT`]
 - factor common subexpressions across multiple output columns simultaneously to share internal `AND`/`XOR` gates and minimize joint `LUT4` count [not-implemented: multi-output shared-subexpression logic synthesis minimizing joint LUT4 / gate fan-in across output columns]
 - infer state encodings, flip-flop registers, and next-state combinational transition logic from multi-cycle sequential input/output trace tables [not-implemented: sequential finite-state-machine (FSM) synthesis from input/output trace tables]
 
@@ -36,5 +42,6 @@ depends on:
 
 - the binary Mobius `ANF` transform is an exact involution over `GF(2)^{2^n}`: evaluating the extracted `ANF` modulo `2` reproduces every bit of the completed binary table
 - `DNF` minimization covers `100%` of `on_set` minterms and `0%` of `off_set` minterms, never selecting prime implicants that cover only `dc_set`
-- recovery is marked `EXACT` if and only if at least one cell is specified and `100%` of specified (`'0'` and `'1'`) cells match the extracted gate formula (`wrong == 0`)
+- recovery is marked `EXACT` if and only if at least one cell is specified and `100%` of specified (`'0'` and `'1'`) cells match the extracted gate formula (`wrong == 0`). the count is over the whole table [unclear: may a table be `EXACT` when one of its outputs has no specified cell? today it is]
+- without a degree cap, the gates match every specified cell of every table within the size limits, open or noisy, under either rule for `'?'` cells: confirmed for every table of `1..3` inputs and every complete table of `4`, and by random sample up to `6`. under a cap there is no such guarantee
 - emitted Verilog modules compile cleanly with zero warnings under `iverilog -g2005 -Wall` and synthesize with zero inferred latches
