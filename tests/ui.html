@@ -43,6 +43,12 @@ try {
   await paste('what?'); r.refused = [$('#pasteError').textContent, $('#pasteBox').open]; $('#pasteBox').close();
   $('#names').click(); $('#nameModule').value = 'wire'; $('#nameGo').click(); r.badName = $('#nameError').textContent; $('#nameModule').value = 'picker'; $('#nameOut').value = 'q'; $('#nameGo').click(); await sleep(20); await idle(); r.named = seen();
   await set('n', '1'); await set('m', '8'); for (const c of all('.cell')) if (c.dataset.value !== '?') { key(c, '?'); } await idle(); r.empty = seen();
+  {    // a table whose ANF takes seconds to search: the page has to go on answering, and a later table has to win
+    let gap = 0, last = performance.now(); const beat = setInterval(() => { const now = performance.now(); gap = Math.max(gap, now - last); last = now; }, 10);
+    await load(jobs.hard); await idle(); r.hard = {...seen(), gap};
+    $('#degree').value = '5'; $('#degree').dispatchEvent(new Event('change', {bubbles: true})); await until('the search', () => performance.now() - last < 100 && $('#epoch').textContent.split('/')[0] === $('#epoch').textContent.split('/')[1].trim(), 30000);
+    await set('preset', 'and2'); r.overtaken = seen(); clearInterval(beat);
+  }
   await load('#tt=nonsense'); await idle(); r.badLink = seen();
   if (jobs.kill && $('#backend').value === 'gpu') {    // the device goes away in the middle of a fit
     await load('#tt=alu2'); await idle(); page.contentWindow.GPUBuffer.prototype.mapAsync = () => Promise.reject(new Error('device lost')); await set('preset', 'maj3'); r.killed = {...seen(), backend: $('#backend').value};

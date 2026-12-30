@@ -245,6 +245,10 @@ def test_command_line_export(tmp_path):
     assert done.returncode == 0 and "EXACT · ONE OF SEVERAL\nAll 6 specified cells" in done.stdout, done.stderr
     (tmp_path / "half.csv").write_text("a,y,z\n0,0,?\n1,1,?\n")
     half = subprocess.run(["node", str(ROOT / "tools" / "export_rtl.mjs"), "half.csv", "-o", "rtl"], cwd=tmp_path, text=True, capture_output=True)
+    outputs = ",".join(f"y{i}" for i in range(8))
+    (tmp_path / "hard.csv").write_text("a,b,c,d,e,f," + outputs + "\n" + "".join(",".join([*f"{r:06b}", *(c[r] for c in hard_table())]) + "\n" for r in range(64)))
+    cut = subprocess.run(["node", str(ROOT / "tools" / "export_rtl.mjs"), "hard.csv", "-o", "rtl", "--free", "--form", "anf"], cwd=tmp_path, text=True, capture_output=True)
+    assert cut.returncode == 0 and "may not be minimal" in cut.stdout and "minimal" not in done.stdout, cut
     assert half.returncode == 1 and "NOT EXACT: z UNSPECIFIED" in half.stdout and (tmp_path / "rtl/half.v").exists(), half
     assert "PASS: 8 rows, 6 specified cells" in simulate(tmp_path, (tmp_path / "rtl/vote.v").read_text(), (tmp_path / "rtl/vote_tb.v").read_text())
     assert subprocess.run(["node", str(ROOT / "tools" / "export_rtl.mjs"), "nothing"], cwd=tmp_path, capture_output=True).returncode == 2
@@ -384,10 +388,20 @@ def test_webgpu_agrees_with_the_cpu():
 
 
 # ---------- the page ----------
+def hard_table():
+    rng = random.Random(1)
+    return ["".join("?" if rng.random() < 0.4 else rng.choice("01") for _ in range(64)) for _ in range(8)]
+
+
+def hard_link():
+    state = {"name": "hard", "inputs": [f"x{j}" for j in range(6)], "outputs": [f"y{i}" for i in range(8)], "cells": hard_table(), "free": True, "form": "anf"}
+    return subprocess.run(["node", "-e", f"import('./viewer/table.mjs').then(t => process.stdout.write(t.writeHash({json.dumps(state)})))"], cwd=ROOT, text=True, capture_output=True, check=True).stdout
+
+
 @needs_chrome
 @pytest.mark.parametrize("no_gpu", [False, True], ids=["as it comes", "without WebGPU"])
 def test_the_page(no_gpu):
-    r = chrome.run({"noGpu": no_gpu, "kill": True}, page="ui.html")["results"]
+    r = chrome.run({"noGpu": no_gpu, "kill": True, "hard": hard_link()}, page="ui.html")["results"]
     assert not r["errors"]
     if no_gpu:
         assert r["backend"] == "JS CPU (no WebGPU)"
@@ -412,6 +426,9 @@ def test_the_page(no_gpu):
     assert r["pasted"]["cells"] == "0?1??1??" and r["pasted"]["verdict"] == "EXACT · ONE OF SEVERAL" and r["guessed"]["cells"] == "000111??" and "read as 2 inputs and 2 outputs" in r["guessed"]["why"]
     assert r["refused"][0] and r["refused"][1] and r["badName"] and "module picker" in r["named"]["v"] and "output wire q" in r["named"]["v"]
     assert r["empty"]["verdict"] == "NOTHING SPECIFIED" and r["badLink"]["verdict"].startswith("EXACT · ") and "preset" in r["badLink"]["why"]
+    print(f"longest the page was busy: {r['hard']['gap']:.0f} ms")
+    assert r["hard"]["cells"].count("?") > 150 and r["hard"]["bad"] == 0 and "may not be minimal" in r["hard"]["why"] and r["hard"]["gap"] < 1000
+    assert r["overtaken"]["cells"] == "0001" and r["overtaken"]["verdict"] == "EXACT · THE ONLY CIRCUIT"
     if "killed" in r:
         assert r["killed"]["verdict"] == "EXACT · THE ONLY CIRCUIT" and r["killed"]["backend"] == "cpu" and "WebGPU stopped" in r["killed"]["why"]
 

@@ -93,6 +93,11 @@ export function verdict({known, wrong, unspecified, exact, fits, outputs}, {n, d
 
 export async function solve(plan, backend = cpuBackend) { let last; for await (last of fit(plan, backend)); return last; }
 
+export const CUT_SHORT = 'The search for smaller gates was cut short, so they may not be minimal.';
+
+// Whether two fits answer every row alike, and so stand for the same gates.
+export const sameAnswers = (plan, a, b) => plan.cells.every((c, i) => String(cutLogits(a.yhat[i], c).bits) === String(cutLogits(b.yhat[i], c).bits));
+
 // The gates the fit stands for, checked cell by cell against what was asked for. `exact` is true only if every 0 and 1
 // of the table comes out of the gates, and no output is without one. `fits` says how sure the open cells are:
 // 'only' if there are none, 'degree' if no other circuit of the capped degree matches, else 'several'.

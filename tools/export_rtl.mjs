@@ -5,7 +5,7 @@ import {existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {basename, extname, join} from 'node:path';
 import {parseArgs} from 'node:util';
 import {anfText, dnfText} from '../viewer/logic.mjs';
-import {makePlan, recover, solve, verdict} from '../viewer/solver.mjs';
+import {CUT_SHORT, makePlan, recover, solve, verdict} from '../viewer/solver.mjs';
 import {preset, readTable} from '../viewer/table.mjs';
 import {emitVerilogModule, emitVerilogTestbench, nameProblem} from '../viewer/verilog.mjs';
 
@@ -24,4 +24,5 @@ for (const [file, text] of [[`${spec.name}.v`, emitVerilogModule(spec, logic)], 
 logic.outputs.forEach((o, i) => console.log(`${spec.outputs[i]} = ${o.use === 'anf' ? anfText(o.anf, spec.inputs) : dnfText(o.dnf, spec.inputs)}`));
 const {title, text} = verdict(logic, plan, spec.outputs);
 console.log(`${logic.exact ? title : `NOT EXACT: ${title}`}\n${text}`);
+if (logic.outputs.some(o => !o.proven)) console.log(CUT_SHORT);
 process.exit(logic.exact ? 0 : 1);
