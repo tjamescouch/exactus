@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import sys
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from functools import lru_cache
 
 import pytest
@@ -201,6 +202,21 @@ def test_sigma_min_is_numpys():
         assert got["sigma"][0] == pytest.approx(s[-1] if len(s) == A.shape[1] and got["rank"][0] == A.shape[1] else 0, abs=1e-6)
 
 
+def compare_covers(tables):
+    from qm_minimize import minimize_to_dnf
+    split = lambda c, v: [r for r, w in enumerate(c) if w == v]
+    jobs = {c: {"op": "cover", "n": len(c).bit_length() - 1, "on": split(c, "1"), "dc": split(c, "?")} for c in tables}
+    return [(c, got["count"]) for c, got in node(jobs).items() if not got["proven"] or got["count"] != len(minimize_to_dnf(jobs[c]["n"], jobs[c]["on"], jobs[c]["dc"])) or any(v not in ("?", w) for v, w in zip(c, got["table"], strict=True))]
+
+
+def test_dnf_is_as_small_as_quine_mccluskey_on_every_small_table():
+    """Every table of 1 to 3 inputs, open cells included, and every complete table of 4."""
+    every = ["".join(c) for n in (1, 2, 3) for c in itertools.product("01?", repeat=2 ** n)] + ["".join(c) for c in itertools.product("01", repeat=16)]
+    assert len(every) == 9 + 81 + 6561 + 65536
+    with ProcessPoolExecutor(4) as pool:
+        assert [bad for part in pool.map(compare_covers, [every[k::16] for k in range(16)]) for bad in part] == []
+
+
 # ---------- the Verilog ----------
 def simulate(tmp, v, tb):
     (tmp / "dut.v").write_text(v), (tmp / "dut_tb.v").write_text(tb)
@@ -230,12 +246,42 @@ def test_the_testbench_catches_each_wrong_cell_and_no_open_one(tmp_path):
             assert ("FAILED: 1 of" in out) == (job["cells"][i][r] != "?") and ("PASS" in out) == (job["cells"][i][r] == "?"), (i, r, out)
 
 
+@needs("iverilog", "vvp")
+def test_every_testbench_catches_every_wrong_cell_and_no_open_one(tmp_path):
+    """The module gets a fault to order, +flip=64 * output + row; its testbench is left as it is."""
+    def flip_each(name):
+        job, got, tmp = tables()[name], recovered()[name], tmp_path / name.replace("/", "_")
+        n, faulty, outputs = job["n"], got["v"], itertools.count()
+        tmp.mkdir()
+        inputs = [f"x[{j}]" for j in range(n)] if re.search(r"input  wire \[\d+:0\] x\b", faulty) else job.get("inputs") or [f"x{j}" for j in range(n)]
+        row = "{" + ", ".join(reversed(inputs)) + "}"
+        faulty = re.sub(r"  assign (\S+) = (.*?);", lambda a: f"  assign {a[1]} = ({a[2]}) ^ (flip == {64 * next(outputs)} + {row});", faulty, flags=re.S)
+        faulty = faulty.replace("\n);\n", '\n);\n  integer flip;\n  initial if (!$value$plusargs("flip=%d", flip)) flip = -1;\n', 1)
+        assert next(outputs) == job["m"]
+        out = simulate(tmp, faulty, got["tb"])
+        assert "PASS: " in out, (name, out)    # no fault yet
+        cells = [(i, r) for i in range(job["m"]) for r in range(2 ** n)]
+        runs = subprocess.run("for k in " + " ".join(str(64 * i + r) for i, r in cells) + "; do echo RUN; vvp -n sim -none +flip=$k; done", shell=True, cwd=tmp, text=True, capture_output=True, check=True).stdout.split("RUN\n")[1:]
+        for (i, r), out in zip(cells, runs, strict=True):
+            is_open = job["cells"][i][r] == "?"
+            assert (f"PASS: {2 ** n} rows" if is_open else f"FAILED: 1 of {2 ** n} rows") in out and ("FAIL" in out) != is_open, (name, i, r, out)
+        return len(cells)
+    recovered()
+    with ThreadPoolExecutor(4) as pool:
+        assert sum(pool.map(flip_each, tables())) == sum(j["m"] * 2 ** j["n"] for j in tables().values())
+
+
 @needs("yosys")
 def test_yosys_finds_only_combinational_logic(tmp_path):
-    for name in ("bcd7seg/auto", "alu2/dnf", "alu2/anf", "random5"):
-        (tmp_path / "dut.v").write_text(recovered()[name]["v"])
-        out = subprocess.run(["yosys", "-p", "read_verilog dut.v; hierarchy -auto-top; proc; check -assert; synth; stat"], cwd=tmp_path, text=True, capture_output=True)
+    def check(name):
+        tmp = tmp_path / name.replace("/", "_")
+        tmp.mkdir()
+        (tmp / "dut.v").write_text(recovered()[name]["v"])
+        out = subprocess.run(["yosys", "-p", "read_verilog dut.v; hierarchy -auto-top; proc; check -assert; synth; stat"], cwd=tmp, text=True, capture_output=True)
         assert out.returncode == 0 and not re.search(r"\$_?DLATCH|\$_?DFF|\$_?SR_", out.stdout.rsplit("Printing statistics", 1)[-1]), out.stdout[-2000:] + out.stderr
+    recovered()
+    with ThreadPoolExecutor(4) as pool:
+        assert len(list(pool.map(check, tables()))) == len(tables()) == 162
 
 
 @needs("iverilog", "vvp")

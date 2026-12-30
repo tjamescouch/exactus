@@ -15,7 +15,7 @@ extracts exact boolean formulas from fitted polynomial models, verifies truth-ta
 ## capabilities
 
 - sweep candidate midpoint thresholds across sorted polynomial logits to maximize Boolean classification accuracy on specified rows. the threshold is `0` (the sign) unless another gets strictly more specified rows right, and a prediction at the threshold is `0`
-- compute minimal sum-of-products (`DNF`) covers over `on_set` and optional `dc_set` don't-care minterms: the fewest terms, and among those the fewest literals. term counts match `qm_minimize.py` across exhaustive `1..4`-input tests [partial: the suite compares `150` random tables, not every one]. a search that passes `200000` steps stops, and the page says the cover may not be minimal
+- compute minimal sum-of-products (`DNF`) covers over `on_set` and optional `dc_set` don't-care minterms: the fewest terms, and among those the fewest literals. term counts match `qm_minimize.py` across exhaustive `1..4`-input tests (every table of `1..3` inputs with open cells, every complete table of `4`). a search that passes `200000` steps stops, and the page says the cover may not be minimal
 - compute exact `ANF` (`XOR`-sum of positive products) over `GF(2)` from any completed `2^n` binary truth table via the in-place binary Mobius transform
 - choose free `'?'` cells for the smallest `ANF` when `ANF` gates are asked for: the fewest terms, and among those the fewest literals [partial: more than `24` open cells and more than `8` terms: the search stops, the cells are chosen for the `DNF`, and the page and `tools/export_rtl.mjs` say the gates may not be minimal]
 - build each output from the form asked for, or in `auto` from the smaller of the two; a tie takes `DNF`
