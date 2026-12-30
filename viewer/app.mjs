@@ -107,8 +107,9 @@ const verdict = (text, state) => { if ($('verdict').textContent !== text) $('ver
 function show(note = '') {
   const {known, exact, fits, outputs, plan, last} = result, said = judge(result, plan, S.outputs);
   verdict(said.title, exact ? fits : 'wrong');
+  const open = outputs.filter((_, i) => plan.outputs[i].sigma === 0), higher = open.every(o => o.fits === 'degree');    // of the outputs whose polynomial is open
   $('why').textContent = why + note + said.text + ' '
-    + (known && plan.outputs.some(o => o.sigma === 0) ? `The table leaves the ${plan.degree < n() ? `degree-${plan.degree} ` : ''}polynomial open (σ min = 0): other circuits fit it as well as this one. ` : '') + (outputs.some(o => !o.proven) ? 'The search for smaller gates was cut short, so they may not be minimal. ' : '');
+    + (known && open.length ? `The table leaves the ${plan.degree < n() ? `degree-${plan.degree} ` : ''}polynomial open (σ min = 0): other circuits${higher ? ', all of higher degree,' : ''} fit it as well as this one. ` : '') + (outputs.some(o => !o.proven) ? 'The search for smaller gates was cut short, so they may not be minimal. ' : '');
   const cells = S.truth.flatMap((c, i) => [...c].map((v, r) => [v, outputs[i].table[r]])).filter(([v]) => v !== '?'), good = cells.filter(([v, g]) => +v === g).length;
   $('truth').textContent = whole() ? 'Hide rows or flip bits to see what the fit makes of a partial or noisy table.' : `Against the original table: ${good} of ${cells.length} cells right.`;
   stale(false); paintGrid(); meters(plan, last); scope.settle(last.w[at.bit]); describe();

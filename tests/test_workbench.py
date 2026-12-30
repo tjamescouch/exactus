@@ -403,6 +403,7 @@ def test_the_page(no_gpu):
     assert re.fullmatch(r"\d OF 4 WRONG", r["wrong"]["verdict"]) and r["wrong"]["bad"] > 0 and r["wrong"]["state"] == "wrong" and "WARNING" in r["wrong"]["v"] and r["right"]["verdict"] == "EXACT · THE ONLY CIRCUIT" and r["right"]["bad"] == 0
     assert "cannot" not in r["wrong"]["why"] and "a higher degree may do better" in r["wrong"]["why"]
     assert r["fixed"]["verdict"] == "EXACT · THE ONLY ONE OF DEGREE ≤ 2" and r["fixed"]["state"] == "degree" and "the only one of degree 2 or less for y" in r["fixed"]["why"]
+    assert r["higher"]["cells"] == "??100000" and r["higher"]["sigma"] == "0.00" and r["higher"]["verdict"] == "EXACT · THE ONLY ONE OF DEGREE ≤ 2" and "other circuits, all of higher degree, fit it as well" in r["higher"]["why"] and "circuits fit it" not in r["higher"]["why"]
     assert r["loose"]["verdict"] == "EXACT · ONE OF SEVERAL" and "match the specified cells: 2." in r["loose"]["why"] and "No circuit of degree 1 or less matches y" in r["loose"]["why"]
     assert r["half"]["verdict"] == "carry UNSPECIFIED" and r["half"]["state"] == "wrong" and "carry has no specified cell" in r["half"]["why"]
     assert all(t == ["true", False, 1] for t in r["tabs"].values())
