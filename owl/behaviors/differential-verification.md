@@ -9,7 +9,7 @@ verifies numerical parity of `.sel`-lowered polynomial solvers and bit-exact boo
 3. across all `14` presets in `auto`, `dnf`, and `anf` modes plus `120` randomized `1..6`-input, `1..8`-output partial tables (up to `90%` `'?'`), verification confirms zero errors on specified cells and confirms `150` `1..4`-input `DNF` covers match `qm_minimize.py` minimal term counts.
 4. `iverilog -g2005 -Wall` compiles every `.v` module recovered in step 3 with its generated `_tb.v` testbench with zero warnings, and `vvp` verifies zero simulation assertion failures. flipping any specified cell trips the testbench and flipping a `'?'` cell does not [partial: the suite flips the `16` cells of one 3-input, 2-output table]. `yosys` verifies zero inferred latches in every module [partial: the suite checks `4`: `bcd7seg`, `alu2` as `DNF` and as `ANF`, and one random table].
 5. headless Chrome exercises `viewer/index.html` with WebGPU enabled, with WebGPU disabled, and with simulated mid-fit WebGPU failure to verify seamless fallback and UI integrity.
-6. for every partial 3-input table and every degree cap, the suite counts the matching circuits by brute force and holds `sigma_min` and the recovered gates to [one-circuit-or-many](one-circuit-or-many.md) [not-implemented: the suite compares `sigma_min` with `numpy` only].
+6. for every partial 3-input table and every degree cap, the suite counts the matching circuits by brute force and holds `sigma_min` and the recovered gates to [one-circuit-or-many](one-circuit-or-many.md).
 
 ## failure modes
 

@@ -138,6 +138,58 @@ export function extract(n, bits, cells, free, form = 'auto') {
   return {dnf, anf, table, wrong, known: known.length, proven, use: form === 'auto' ? (size.anf < size.dnf ? 'anf' : 'dnf') : form};
 }
 
+// The circuits whose Walsh polynomial has at most this degree and that match every 0 and 1 of `cells`: the first two
+// found, or null if the search was cut off before it could tell. Exact, and apart from the fit. The degree is at most d
+// when every coefficient a[S] of the polynomial in 0 and 1 with more than d inputs in S is 0; those are linear in the
+// open cells, so they are eliminated (modulo a prime: that loses no circuit) and the cells left over are tried both ways.
+export function circuitsOfDegree(n, degree, cells, most = 20000) {
+  const P = 67108859, mod = v => ((v % P) + P) % P, inverse = v => { let r = 1, e = P - 2; for (v = mod(v); e; e = Math.floor(e / 2), v = v * v % P) if (e % 2) r = r * v % P; return r; };
+  const all = [...cells].map((_, r) => r), open = all.filter(r => cells[r] === '?'), found = [];
+  const rows = all.filter(S => popcount(S) > degree).map(S => {
+    const sign = r => (r & S) !== r ? 0 : (popcount(S) - popcount(r)) % 2 ? -1 : 1;
+    return {c: open.map(r => mod(sign(r))), b: mod(-all.reduce((s, r) => s + (cells[r] === '1' ? sign(r) : 0), 0))};
+  });
+  const system = [];
+  for (let k = 0; k < open.length; k++) {
+    const at = rows.findIndex(r => r.c[k]); if (at < 0) continue;
+    const [row] = rows.splice(at, 1), by = inverse(row.c[k]);
+    row.c = row.c.map(v => v * by % P); row.b = row.b * by % P; row.own = k;
+    for (const o of [...rows, ...system]) { const f = o.c[k]; if (f) { o.c = o.c.map((v, i) => mod(v - f * row.c[i])); o.b = mod(o.b - f * row.b); } }
+    system.push(row);
+  }
+  if (rows.some(r => r.b)) return [];
+  const own = new Set(system.map(r => r.own)), rest = system.map(r => ({own: r.own, c: r.c, uses: r.c.flatMap((v, k) => v && k !== r.own ? [k] : [])}));
+  const isDegree = f => { const a = Int32Array.from(f); for (let s = 1; s < a.length; s <<= 1) for (let m = 0; m < a.length; m++) if (m & s) a[m] -= a[m ^ s]; return a.every((v, S) => !v || popcount(S) <= degree); };
+  let nodes = 0;
+  // x: the open cells that others are worked out from, as far as they are set.
+  const search = x => {
+    if (found.length > 1 || ++nodes > most) return;
+    let pick = -1, fewest = Infinity;
+    for (let again = true; again;) {
+      again = false; pick = -1; fewest = Infinity;
+      for (const [i, r] of rest.entries()) {
+        const left = r.uses.filter(k => x[k] === undefined), base = r.uses.reduce((s, k) => x[k] ? mod(s - r.c[k]) : s, system[i].b);
+        if (left.length === 0) { if (base > 1) return; continue; }
+        if (left.length <= 3) {    // few enough to see which values leave this cell 0 or 1
+          const can = Array.from({length: 2 ** left.length}, (_, v) => v).filter(v => left.reduce((s, k, j) => (v >> j) & 1 ? mod(s - r.c[k]) : s, base) <= 1);
+          if (!can.length) return;
+          left.forEach((k, j) => { const v = (can[0] >> j) & 1; if (can.every(c => ((c >> j) & 1) === v)) { x[k] = v; again = true; } });
+          if (again) break;
+        }
+        if (left.length < fewest) { fewest = left.length; pick = left[0]; }
+      }
+    }
+    if (pick < 0) pick = open.findIndex((_, k) => !own.has(k) && x[k] === undefined);
+    if (pick >= 0) { for (const v of [0, 1]) { const y = x.slice(); y[pick] = v; search(y); } return; }
+    const f = Uint8Array.from(cells, v => +(v === '1'));
+    open.forEach((r, k) => { if (!own.has(k)) f[r] = x[k]; });
+    rest.forEach((r, i) => { f[open[r.own]] = r.uses.reduce((s, k) => x[k] ? mod(s - r.c[k]) : s, system[i].b); });
+    if (isDegree(f)) found.push([...f]);
+  };
+  search(Array(open.length).fill(undefined));
+  return found.length < 2 && nodes > most ? null : found;
+}
+
 // Inputs are written as a table shows them, the highest bit first.
 const shown = n => Array.from({length: n}, (_, i) => n - 1 - i);
 const literal = (names, t, not) => shown(names.length).flatMap(j => (t.care >> j) & 1 ? [((t.value >> j) & 1 ? '' : not) + names[j]] : []);
